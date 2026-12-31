@@ -6,7 +6,7 @@ Admin girişi: https://evlamutlu.github.io/shadow/admin/ — ana sayfada Öğren
 
 | Rol | Ne yapar | Giriş |
 |---|---|---|
-| Admin | Kişileri ekler, eşleştirir, kod verir; görevleri, ayarları, danışman rehberini ve istatistikleri yönetir | E-posta ve şifre |
+| Admin | Kişileri ekler, eşleştirir, kod verir; görevleri, ayarları ve istatistikleri yönetir | E-posta ve şifre |
 | Öğrenci | Haftalık rapor ve kanıt dosyası gönderir; puan, yorum ve manager değerlendirmesini görür | Kod |
 | Academic Supervisor | Kendi öğrencilerinin raporlarını okur, puanlar, yorumlar | Kod |
 | Research Assistant | Yorum yazar; öğrenci adına giriş, akademisyen adına puan yapar (kayıtta adı görünür) | Kod |
@@ -18,6 +18,6 @@ Admin girişi: https://evlamutlu.github.io/shadow/admin/ — ana sayfada Öğren
 2. Firestore → Rules: `firestore.rules` dosyasının tamamını yapıştırın → Publish.
 3. Storage → Rules: `storage.rules` dosyasının tamamını yapıştırın → Publish. Firestore erişim izni sorulursa onaylayın.
 4. GitHub → Settings → Pages: Deploy from a branch → `main` / root → Save.
-5. `/admin` sayfasında giriş → Ayarlar: içerik dosyasını (.json) yükleyin.
+5. `/admin` sayfasında giriş → İstatistik: geçmiş yıl kayıtları dosyasını (.json) yükleyin.
 
 Bu depo herkese açıktır: öğrenci adı, giriş kodu, iletişim bilgisi veya içerik dosyası (.json) eklemeyin.
