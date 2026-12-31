@@ -1,0 +1,96 @@
+rules_version = '2';
+// Gölge Yönetici Programı — Firestore güvenlik kuralları
+// Firebase konsolu → Firestore → Rules: bu dosyanın tamamını yapıştırıp Publish'e basın.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAdmin() {
+      return request.auth != null && request.auth.token.email in ['evla.mutlu@antalya.edu.tr'];
+    }
+    // Giriş yapan kişinin admin tarafından açılmış kaydı: { pid, role }
+    function acc() { return get(/databases/$(database)/documents/accounts/$(request.auth.uid)).data; }
+    function member() { return request.auth != null && acc().role in ['student', 'manager', 'academic', 'assistant']; }
+    function staff() { return request.auth != null && acc().role in ['academic', 'assistant']; }
+
+    match /accounts/{uid} {
+      allow read: if isAdmin() || (request.auth != null && request.auth.uid == uid);
+      allow write: if isAdmin();
+    }
+    match /codes/{pid} { allow read, write: if isAdmin(); }
+    match /people/{pid} {
+      allow read: if isAdmin() || (member() && acc().pid == pid);
+      allow write: if isAdmin();
+    }
+    match /settings/{id} { allow read: if isAdmin() || member(); allow write: if isAdmin(); }
+    match /archive/{id}  { allow read: if isAdmin() || member(); allow write: if isAdmin(); }
+    match /archiveStaff/{id} { allow read: if isAdmin() || staff(); allow write: if isAdmin(); }
+    match /info/all   { allow read: if isAdmin() || member(); allow write: if isAdmin(); }
+    // Akademisyen rehberi: öğrenci ve manager göremez
+    match /info/staff { allow read: if isAdmin() || staff(); allow write: if isAdmin(); }
+
+    match /students/{sid} {
+      allow read: if isAdmin() || (member() && (
+        acc().pid == sid
+        || resource.data.managerId == acc().pid
+        || resource.data.academicId == acc().pid
+        || resource.data.assistantId == acc().pid));
+      allow write: if isAdmin();
+
+      function stu() { return get(/databases/$(database)/documents/students/$(sid)).data; }
+      function isSelf() { return member() && acc().role == 'student' && acc().pid == sid; }
+      function isAcademic() { return member() && acc().role == 'academic' && stu().academicId == acc().pid; }
+      function isAssistant() { return member() && acc().role == 'assistant' && stu().assistantId == acc().pid; }
+      function isManager() { return member() && acc().role == 'manager' && stu().managerId == acc().pid; }
+      function signedBy() { return request.resource.data.byPid == acc().pid && request.resource.data.byRole == acc().role; }
+      function graded(w) { return exists(/databases/$(database)/documents/students/$(sid)/grades/$(w)); }
+      function startAt() { return get(/databases/$(database)/documents/settings/main).data.get('startAt', null); }
+      // Son teslim: haftanın pazar gecesi. Açılış anketi (0) 1. haftayla birlikte; kapanışın tarihi yok.
+      function beforeDeadline(w) {
+        return w == 'close' || startAt() == null
+          || (w == '0' && request.time < startAt() + duration.value(7, 'd'))
+          || (w != '0' && request.time < startAt() + duration.value(7 * int(w), 'd'));
+      }
+      function reportOk() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['a', 'files', 'status', 'submittedAt', 'updatedAt', 'byPid', 'byRole', 'byName'])
+          && d.a is map && d.files is list && d.files.size() <= 30
+          && d.updatedAt == request.time && signedBy();
+      }
+
+      match /reports/{w} {
+        allow read: if isAdmin() || isSelf() || isAcademic() || isAssistant();
+        allow create: if (isSelf() || isAssistant()) && w.matches('^([0-9]|1[0-9]|close)$')
+          && reportOk() && !graded(w)
+          && ((request.resource.data.status == 'draft' && request.resource.data.submittedAt == null)
+            || (request.resource.data.status == 'submitted' && request.resource.data.submittedAt == request.time));
+        // Taslak: her zaman düzenlenir. Gönderilmiş rapor: öğrenci son teslime kadar, asistan puanlanana kadar düzeltir.
+        allow update: if (isSelf() || isAssistant()) && reportOk() && !graded(w)
+          && ((resource.data.status == 'draft' && (
+                (request.resource.data.status == 'draft' && request.resource.data.submittedAt == null)
+                || (request.resource.data.status == 'submitted' && request.resource.data.submittedAt == request.time)))
+            || (resource.data.status == 'submitted' && request.resource.data.status == 'submitted'
+                && request.resource.data.submittedAt == resource.data.submittedAt
+                && (isAssistant() || beforeDeadline(w))));
+        allow delete: if isAdmin();
+      }
+      match /grades/{w} {
+        allow read: if isAdmin() || isSelf() || isAcademic() || isAssistant();
+        allow create, update: if isAdmin() || ((isAcademic() || isAssistant()) && signedBy()
+          && request.resource.data.total is number
+          && request.resource.data.total >= 0 && request.resource.data.total <= 100);
+        allow delete: if isAdmin() || isAcademic() || isAssistant();
+      }
+      match /comments/{id} {
+        allow read: if isAdmin() || isSelf() || isAcademic() || isAssistant();
+        allow create: if isAdmin() || ((isSelf() || isAcademic() || isAssistant()) && signedBy()
+          && request.resource.data.text is string && request.resource.data.text.size() <= 10000
+          && request.resource.data.at == request.time);
+        allow delete: if isAdmin() || (member() && resource.data.byPid == acc().pid);
+      }
+      match /evals/{period} {
+        allow read: if isAdmin() || isSelf() || isAcademic() || isAssistant() || isManager();
+        allow create, update: if isManager() && signedBy();
+        allow delete: if isAdmin();
+      }
+    }
+  }
+}

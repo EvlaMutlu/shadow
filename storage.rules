@@ -1,0 +1,28 @@
+rules_version = '2';
+// Gölge Yönetici Programı — kanıt dosyaları
+// Firebase konsolu → Storage → Rules: tamamını yapıştırıp Publish'e basın. Firestore'a erişim izni sorarsa onaylayın.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /evidence/{sid}/{w}/{file} {
+      function isAdmin() {
+        return request.auth != null && request.auth.token.email in ['evla.mutlu@antalya.edu.tr'];
+      }
+      function acc() { return firestore.get(/databases/(default)/documents/accounts/$(request.auth.uid)).data; }
+      function stu() { return firestore.get(/databases/(default)/documents/students/$(sid)).data; }
+      function isSelf() { return request.auth != null && acc().role == 'student' && acc().pid == sid; }
+      function isAssistant() { return request.auth != null && acc().role == 'assistant' && stu().assistantId == acc().pid; }
+      function isAcademic() { return request.auth != null && acc().role == 'academic' && stu().academicId == acc().pid; }
+
+      allow read: if isAdmin() || isSelf() || isAcademic() || isAssistant();
+      // En fazla 20 MB; fotoğraf, PDF, sunum, Word, Excel. Var olan dosyanın üstüne yazılamaz.
+      allow create: if (isSelf() || isAssistant())
+        && request.resource.size < 20 * 1024 * 1024
+        && (request.resource.contentType in ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic', 'image/heif', 'application/pdf',
+              'application/vnd.ms-powerpoint', 'application/msword', 'application/vnd.ms-excel']
+            || request.resource.contentType.matches('application/vnd[.]openxmlformats-officedocument[.].*'));
+      // Öğrenci, puanlanmış haftanın dosyasını silemez
+      allow delete: if isAdmin() || isAssistant()
+        || (isSelf() && !firestore.exists(/databases/(default)/documents/students/$(sid)/grades/$(w)));
+    }
+  }
+}
