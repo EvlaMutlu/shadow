@@ -4,6 +4,7 @@ export const CALENDAR = { start: '2027-02-22', end: '2027-06-04' };   // Bahar 2
 export const DEFAULTS = {
   term: 'Bahar 2027',
   weights: { open: 10, week: 5, best: 12, close: 15, disc: 15 },
+  examWeek: 8,   // vize haftası: görev, rapor ve puan yok
   tasks: [
     T(1, 'Tanışma ve ilk rapor', 'Yöneticiniz sizi ekibe tanıtır ve konumunuzu açıklar. Açılış anketini doldurun ve ilk haftalık raporunuzu gönderin.', 'Getting started', 'Your manager introduces you to the team and explains your position. Complete the opening questionnaire and submit your first weekly report.'),
     T(2, 'Toplantılara katılım', 'Yöneticinizle haftalık 20 dakikalık görüşmenizde hangi şirket içi ve şirket dışı toplantılara katılabileceğinizi konuşun.', 'Joining meetings', 'In your weekly 20-minute talk with your manager, ask which internal and external meetings you can join.'),
@@ -11,14 +12,14 @@ export const DEFAULTS = {
     T(4, 'İlk sunumunuz', '"İlk 4 haftada neler öğrendim" sunumunu hazırlayın ve dosyasını ekleyin. Gerekliliklerin en az yarısını tamamlamış olmanız beklenir; kısa bir özet yazın.', 'Your first presentation', 'Prepare the presentation "What I learned in my first 4 weeks" and attach it. You are expected to have completed at least half of the requirements; add a short summary.'),
     T(5, 'İş, okul ve yaşam dengesi', 'Vize sınavları yaklaşıyor. İş, okul ve özel yaşamınızı nasıl dengelediğinizi yazın.', 'Work, study and life balance', 'Midterms are approaching. Describe how you balance work, study and personal life.'),
     T(6, 'Minimum gereklilikleri tamamlayın', '2 şirket içi toplantı, 2 şirket dışı toplantı, 2 iş görüşmesi ve 1 sunumu bu haftaya kadar tamamlamaya çalışın.', 'Complete the minimum requirements', 'Aim to have completed 2 internal meetings, 2 external meetings, 2 job interviews and 1 presentation by this week.'),
-    T(7, 'Sınav haftası planı', 'Sınav haftasında çalışma planınızı nasıl yaptığınızı ve yöneticinizle nasıl uzlaştığınızı anlatın.', 'Exam week plan', 'Explain how you planned your work during exam week and how you agreed on it with your manager.'),
-    T(8, 'Bir öneri geliştirin', 'Misafir, çalışan veya yatırımcı memnuniyetini artıracak bir öneriyi 3 cümleyle tanımlayın. Yapmanın ve yapmamanın maliyetini ve alternatiflerini yazın.', 'Develop a proposal', 'Describe in 3 sentences a proposal that improves guest, employee or investor satisfaction. Add the cost of doing it, the cost of not doing it, and the alternatives.'),
-    T(9, 'İletişimi gözlemleyin', 'Katıldığınız bir toplantıda kimin ne dediğini, nasıl uzlaşıldığını ve karar verenin iletişim tonunu değerlendirin.', 'Observe communication', 'For a meeting you attended, assess who said what, how agreement was reached and the tone of the decision maker.'),
-    T(10, 'Programı değerlendirin', 'Gölge Yönetici Programı hakkında iyi bulduğunuz ve geliştirilmesini istediğiniz yönleri yazın.', 'Review the programme', 'Write what you like about the Management Shadowing Programme and what you would improve.'),
-    T(11, 'Bağımsız çalışma', 'Bu hafta kendi başınıza planlayıp yürüttüğünüz bir işi ve sonucunu anlatın.', 'Working independently', 'Describe a task you planned and carried out on your own this week, and its result.'),
-    T(12, 'Kariyer hedefiniz', 'Programdaki deneyiminizin kariyer planınızı nasıl etkilediğini yazın.', 'Your career goal', 'Describe how your experience in the programme has influenced your career plan.'),
-    T(13, 'Eksikleri tamamlayın', 'Program gerekliliklerinden eksik kalan varsa yöneticinizle konuşup bu hafta tamamlayın.', 'Close the gaps', 'If any programme requirement is still missing, talk to your manager and complete it this week.'),
-    T(14, 'Kapanış', 'Program başından bu yana katettiğiniz yolu özetleyin.', 'Closing', 'Summarise the progress you have made since the start of the programme.')
+    T(7, 'Vize haftası planı', 'Gelecek hafta vize haftası. O hafta çalışma planınızı nasıl yapacağınızı ve yöneticinizle nasıl uzlaştığınızı anlatın.', 'Midterm week plan', 'Next week is midterm week. Explain how you will plan your work that week and how you agreed on it with your manager.'),
+    T(9, 'Bir öneri geliştirin', 'Misafir, çalışan veya yatırımcı memnuniyetini artıracak bir öneriyi 3 cümleyle tanımlayın. Yapmanın ve yapmamanın maliyetini ve alternatiflerini yazın.', 'Develop a proposal', 'Describe in 3 sentences a proposal that improves guest, employee or investor satisfaction. Add the cost of doing it, the cost of not doing it, and the alternatives.'),
+    T(10, 'İletişimi gözlemleyin', 'Katıldığınız bir toplantıda kimin ne dediğini, nasıl uzlaşıldığını ve karar verenin iletişim tonunu değerlendirin.', 'Observe communication', 'For a meeting you attended, assess who said what, how agreement was reached and the tone of the decision maker.'),
+    T(11, 'Programı değerlendirin', 'Gölge Yönetici Programı hakkında iyi bulduğunuz ve geliştirilmesini istediğiniz yönleri yazın.', 'Review the programme', 'Write what you like about the Management Shadowing Programme and what you would improve.'),
+    T(12, 'Bağımsız çalışma', 'Bu hafta kendi başınıza planlayıp yürüttüğünüz bir işi ve sonucunu anlatın.', 'Working independently', 'Describe a task you planned and carried out on your own this week, and its result.'),
+    T(13, 'Kariyer hedefiniz', 'Programdaki deneyiminizin kariyer planınızı nasıl etkilediğini yazın.', 'Your career goal', 'Describe how your experience in the programme has influenced your career plan.'),
+    T(14, 'Eksikleri tamamlayın', 'Program gerekliliklerinden eksik kalan varsa yöneticinizle konuşup bu hafta tamamlayın.', 'Close the gaps', 'If any programme requirement is still missing, talk to your manager and complete it this week.'),
+    T(15, 'Kapanış', 'Program başından bu yana katettiğiniz yolu özetleyin.', 'Closing', 'Summarise the progress you have made since the start of the programme.')
   ],
   // TASLAK: sunumdaki "Program sonunda" kazanımlarından türetildi, admin değiştirir
   criteria: [

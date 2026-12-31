@@ -1,6 +1,6 @@
 import * as db from './db.js?v=3';
 import { ADMIN_EMAILS } from './firebase-config.js';
-import { DEFAULTS, CALENDAR, FIELDS, OPEN_FIELDS, LEVELS, RUBRIC } from './defaults.js?v=6';
+import { DEFAULTS, CALENDAR, FIELDS, OPEN_FIELDS, LEVELS, RUBRIC } from './defaults.js?v=7';
 
 /* ---------- yardımcılar ---------- */
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -40,6 +40,8 @@ const deadline = w => { const s = ms(S.startAt); return !s || w === 'close' ? nu
 const isLate = (w, r) => { const d = deadline(w); return !!(d && r?.status === 'submitted' && ms(r.submittedAt) >= d); };
 const wName = w => w === '0' ? L('Açılış anketi', 'Opening questionnaire') : w === 'close' ? L('Kapanış anketi ve görüşme', 'Closing survey and interview') : w === 'disc' ? L('İş disiplini', 'Work discipline') : L(`${w}. hafta`, `Week ${w}`);
 const weekIds = () => ['0', ...S.tasks.map(t => String(t.w)), 'close'];
+/* Haftalar arasına vize haftasını yalnızca ad olarak koyar */
+const withExam = (ids, row) => ids.map(w => (+w === S.examWeek + 1 ? `<div class="week exam"><b>${S.examWeek}</b><span>${L('Vize haftası', 'Midterm week')}</span></div>` : '') + row(w)).join('');
 const task = w => S.tasks.find(t => String(t.w) === w);
 const opts = (arr, sel, none) => `<option value="">${esc(none)}</option>` + arr.map(p => `<option value="${esc(p.id)}" ${p.id === sel ? 'selected' : ''}>${esc(p.name)}${p.company ? ' – ' + esc(p.company) : ''}</option>`).join('');
 const byName = (a, b) => (a.name || '').localeCompare(b.name || '', 'tr');
@@ -82,11 +84,24 @@ db.onUser(async u => {
     const cal = { startAt: db.stamp(Date.parse(CALENDAR.start + 'T00:00:00+03:00')), endAt: CALENDAR.end };
     S = { ...structuredClone(DEFAULTS), ...cal, ...(s || {}) };
     if (me.role === 'admin' && !s) await db.write([['set', 'settings/main', { ...DEFAULTS, ...cal }]]);
-    // Takvim belli olmadan açılmış kayıt: bir kez doldur (admin sonradan boşaltırsa dokunma)
-    else if (me.role === 'admin' && s.endAt === undefined) { if (!s.startAt) S.startAt = cal.startAt; S.endAt = cal.endAt; await db.write([['merge', 'settings/main', { startAt: S.startAt, endAt: S.endAt }]]); }
+    else if (me.role === 'admin') await upgrade(s, cal);
   } catch (e) { console.error(e); me = null; shell(); return blocked(u, e); }
   shell();
 });
+/* Eski sürümde açılmış ayar kaydını bir kez günceller; sonradan yapılan değişikliklere dokunmaz */
+async function upgrade(s, cal) {
+  const p = {};
+  if (s.endAt === undefined) { p.startAt = s.startAt || cal.startAt; p.endAt = cal.endAt; }
+  if (s.examWeek === undefined) {   // 8. hafta vize: 8 ve sonrası birer hafta kayar
+    let t = s.tasks || DEFAULTS.tasks;
+    if (t !== DEFAULTS.tasks) {
+      if (t.length === 15 && t[14].t === '15. hafta görevi' && !t[14].x) t = t.slice(0, 14);
+      t = t.map(k => k.w === 7 && k.t === 'Sınav haftası planı' ? DEFAULTS.tasks.find(x => x.w === 7) : k.w >= DEFAULTS.examWeek ? { ...k, w: k.w + 1 } : k);
+    }
+    p.tasks = t; p.examWeek = DEFAULTS.examWeek;
+  }
+  if (Object.keys(p).length) { await db.write([['merge', 'settings/main', p]]); Object.assign(S, p); }
+}
 /* Giriş başarılı ama veritabanı okunamadı: nedeni ekranda kalsın */
 function blocked(u, e) {
   const perm = /permission/.test(String(e?.code || e)), fs = 'https://console.firebase.google.com/project/shadow-aa4d1/firestore/databases/-default-/rules';
@@ -216,8 +231,8 @@ async function vMyWeeks() {
   const s = d.st;
   return { html: `<h1>${L('Haftalık görevlerim', 'My weekly tasks')}</h1>${termDates() ? `<p class="mut">${esc(S.term)}: ${termDates()}</p>` : ''}
     <div class="card sm g"><div><span class="mut">${role('manager')}</span><br>${esc(s.managerName || '–')}${s.company ? ', ' + esc(s.company) : ''}</div><div><span class="mut">${L('Departman', 'Department')}</span><br>${esc(s.gypDept || '–')}</div><div><span class="mut">${role('academic')}</span><br>${esc(s.academicName || '–')}</div><div><span class="mut">${role('assistant')}</span><br>${esc(s.assistantName || '–')}</div></div>
-    ${reqHtml(d.rep)}<div class="weeks">${weekIds().map(row).join('')}</div>`,
-    bind() { $$('.week').forEach(b => b.onclick = () => go(() => vWeek(me.pid, b.dataset.w))); } };
+    ${reqHtml(d.rep)}<div class="weeks">${withExam(weekIds(), row)}</div>`,
+    bind() { $$('.week[data-w]').forEach(b => b.onclick = () => go(() => vWeek(me.pid, b.dataset.w))); } };
 }
 async function vMyResult() { const d = await loadStudent(me.pid); return { html: `<h1>${L('Notum ve değerlendirme', 'My grade and evaluation')}</h1>${summaryHtml(d)}${evalHtml(d.ev)}` }; }
 
@@ -336,8 +351,8 @@ async function vStudent(sid) {
   const d = await loadStudent(sid), s = d.st;
   return { html: `<p><button class="link" id="bk">← ${L('Öğrenciler', 'Students')}</button></p><h1>${esc(s.name)}</h1>
     <div class="card sm g"><div><span class="mut">${L('Bölüm', 'Programme')}</span><br>${esc(s.program || '–')}</div><div><span class="mut">${role('manager')}</span><br>${esc(s.managerName || '–')}${s.company ? ', ' + esc(s.company) : ''}</div><div><span class="mut">${L('Departman', 'Department')}</span><br>${esc(s.gypDept || '–')}</div><div><span class="mut">${L('E-posta', 'Email')}</span><br>${esc(s.email || '–')}</div></div>
-    ${reqHtml(d.rep)}<div class="weeks" style="margin-bottom:16px">${[...weekIds(), 'disc'].map(w => `<button class="week" data-w="${w}"><b>${/^\d+$/.test(w) ? w : '✓'}</b><span>${esc(task(w) ? L(task(w).t, task(w).tEn) : wName(w))}</span><span class="st">${status(w, d)}</span></button>`).join('')}</div>${summaryHtml(d)}${evalHtml(d.ev)}`,
-    bind() { $('#bk').onclick = () => go(null); $$('.week').forEach(b => b.onclick = () => go(() => vWeek(sid, b.dataset.w))); } };
+    ${reqHtml(d.rep)}<div class="weeks" style="margin-bottom:16px">${withExam([...weekIds(), 'disc'], w => `<button class="week" data-w="${w}"><b>${/^\d+$/.test(w) ? w : '✓'}</b><span>${esc(task(w) ? L(task(w).t, task(w).tEn) : wName(w))}</span><span class="st">${status(w, d)}</span></button>`)}</div>${summaryHtml(d)}${evalHtml(d.ev)}`,
+    bind() { $('#bk').onclick = () => go(null); $$('.week[data-w]').forEach(b => b.onclick = () => go(() => vWeek(sid, b.dataset.w))); } };
 }
 
 /* ---------- manager ---------- */
@@ -459,13 +474,13 @@ async function aEditStudent(id) {
 /* ---------- admin: görevler ve ayarlar ---------- */
 async function saveSettings(patch) { await db.write([['merge', 'settings/main', patch]]); Object.assign(S, patch); }
 async function aTasks() {
-  return { html: `<h1>${L('Haftalık görevler', 'Weekly tasks')}</h1><form id="tf" data-dirty>${S.tasks.map(t => `<fieldset class="card" data-w="${t.w}"><h2>${wName(String(t.w))}</h2><div class="g"><div><label>Başlık (TR)<input data-k="t" maxlength="200" required value="${esc(t.t)}"></label><label>Açıklama (TR)<textarea data-k="x" maxlength="3000">${esc(t.x)}</textarea></label></div><div><label>Title (EN)<input data-k="tEn" maxlength="200" value="${esc(t.tEn)}"></label><label>Description (EN)<textarea data-k="xEn" maxlength="3000">${esc(t.xEn)}</textarea></label></div></div></fieldset>`).join('')}
+  return { html: `<h1>${L('Haftalık görevler', 'Weekly tasks')}</h1><form id="tf" data-dirty>${S.tasks.map(t => (t.w === S.examWeek + 1 ? `<div class="card"><h2 style="margin:0">${wName(String(S.examWeek))}: ${L('Vize haftası', 'Midterm week')}</h2></div>` : '') + `<fieldset class="card" data-w="${t.w}"><h2>${wName(String(t.w))}</h2><div class="g"><div><label>Başlık (TR)<input data-k="t" maxlength="200" required value="${esc(t.t)}"></label><label>Açıklama (TR)<textarea data-k="x" maxlength="3000">${esc(t.x)}</textarea></label></div><div><label>Title (EN)<input data-k="tEn" maxlength="200" value="${esc(t.tEn)}"></label><label>Description (EN)<textarea data-k="xEn" maxlength="3000">${esc(t.xEn)}</textarea></label></div></div></fieldset>`).join('')}
     <div class="row"><button class="btn">${L('Görevleri kaydet', 'Save tasks')}</button><button type="button" class="btn ghost" id="aw">${L('Hafta ekle', 'Add week')}</button>${S.tasks.length > 1 ? `<button type="button" class="btn bad" id="dw">${L('Son haftayı çıkar', 'Remove last week')}</button>` : ''}</div></form>`,
     bind() {
       const read = () => $$('fieldset').map(f => ({ w: +f.dataset.w, ...Object.fromEntries($$('[data-k]', f).map(i => [i.dataset.k, i.value.trim()])) }));
       const put = tasks => run(() => saveSettings({ tasks }), L('Görevler kaydedildi.', 'Tasks saved.')).then(ok => ok && render());
       $('#tf').onsubmit = e => { e.preventDefault(); put(read()); };
-      $('#aw').onclick = () => { const t = read(); if (t.length >= 19) return; put([...t, { w: t.length + 1, t: `${t.length + 1}. hafta görevi`, x: '', tEn: `Week ${t.length + 1} task`, xEn: '' }]); };
+      $('#aw').onclick = () => { const t = read(), n = t[t.length - 1].w + 1; if (n > 19) return; put([...t, { w: n, t: `${n}. hafta görevi`, x: '', tEn: `Week ${n} task`, xEn: '' }]); };
       $('#dw')?.addEventListener('click', () => confirm(L('Son hafta listeden çıkarılsın mı? Gönderilmiş raporlar silinmez ama görünmez.', 'Remove the last week from the list? Submitted reports are kept but hidden.')) && put(read().slice(0, -1)));
     } };
 }
