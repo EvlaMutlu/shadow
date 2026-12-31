@@ -1,6 +1,6 @@
 import * as db from './db.js?v=3';
 import { ADMIN_EMAILS } from './firebase-config.js';
-import { DEFAULTS, CALENDAR, FIELDS, OPEN_FIELDS, LEVELS, RUBRIC } from './defaults.js?v=7';
+import { DEFAULTS, CALENDAR, FIELDS, OPEN_FIELDS, LEVELS, RUBRIC } from './defaults.js?v=8';
 
 /* ---------- yardımcılar ---------- */
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -100,6 +100,7 @@ async function upgrade(s, cal) {
     }
     p.tasks = t; p.examWeek = DEFAULTS.examWeek;
   }
+  if (s.weights && s.weights.weeks === undefined) { const { open, close, disc } = s.weights; p.weights = { open, weeks: weekShare(s.weights), close, disc }; }
   if (Object.keys(p).length) { await db.write([['merge', 'settings/main', p]]); Object.assign(S, p); }
 }
 /* Giriş başarılı ama veritabanı okunamadı: nedeni ekranda kalsın */
@@ -176,16 +177,17 @@ function loginPage(door) {
 }
 
 /* ---------- not hesabı ---------- */
+const weekShare = W => W.weeks ?? W.week * W.best;   // haftalık raporların toplam payı (eski kayıt: adet x yüzde)
 function gradeSummary(rep, gr) {
-  const W = S.weights, weeks = S.tasks.map(t => {
+  const W = S.weights, all = weekShare(W), weeks = S.tasks.map(t => {
     const w = String(t.w), g = gr[w], late = isLate(w, rep[w]);
-    return { w, g, late, pts: g && (!late || g.excuse) ? g.total * W.week / 100 : null };
+    return { w, g, late, pts: g && (!late || g.excuse) ? g.total * all / S.tasks.length / 100 : null };
   });
-  const best = weeks.filter(x => x.pts != null).map(x => x.pts).sort((a, b) => b - a).slice(0, W.best).reduce((a, b) => a + b, 0);
+  const sum = weeks.reduce((a, x) => a + (x.pts || 0), 0);   // bütün raporlar sayılır; gönderilmeyen 0
   const one = (k, m) => gr[k] ? gr[k].total * m / 100 : null;
   const oLate = isLate('0', rep['0']) && gr['0'] && !gr['0'].excuse;
-  const p = { open: oLate ? 0 : one('0', W.open), week: best, close: one('close', W.close), disc: one('disc', W.disc) };
-  return { weeks, p, max: { open: W.open, week: W.week * W.best, close: W.close, disc: W.disc }, total: (p.open || 0) + p.week + (p.close || 0) + (p.disc || 0) };
+  const p = { open: oLate ? 0 : one('0', W.open), week: sum, close: one('close', W.close), disc: one('disc', W.disc) };
+  return { weeks, p, max: { open: W.open, week: all, close: W.close, disc: W.disc }, total: (p.open || 0) + p.week + (p.close || 0) + (p.disc || 0) };
 }
 const n1 = x => x == null ? '–' : (Math.round(x * 10) / 10).toLocaleString(L('tr-TR', 'en-GB'));
 function summaryHtml(d) {
@@ -194,7 +196,7 @@ function summaryHtml(d) {
   return `<div class="card"><h2>${L('Dönem notu', 'Term grade')}</h2><div class="big">${n1(s.total)} <span class="sm mut">/ 100</span></div>
   <p class="mut sm">${L('Şu ana kadar puanlanan işlerin toplamı.', 'Total of the work graded so far.')}</p>
   <div class="tw"><table><thead><tr><th>${L('Bölüm', 'Part')}</th><th class="n">${L('Alınan', 'Earned')}</th><th class="n">${L('En fazla', 'Maximum')}</th></tr></thead><tbody>
-  ${r(L('Açılış anketi', 'Opening questionnaire'), 'open')}${r(L(`Haftalık raporlar (en iyi ${S.weights.best} rapor, puanlanan: ${graded})`, `Weekly reports (best ${S.weights.best}, graded: ${graded})`), 'week')}${r(wName('close'), 'close')}${r(wName('disc'), 'disc')}</tbody></table></div></div>`;
+  ${r(L('Açılış anketi', 'Opening questionnaire'), 'open')}${r(L(`Haftalık raporlar (nota katılan: ${graded} / ${S.tasks.length})`, `Weekly reports (counted: ${graded} / ${S.tasks.length})`), 'week')}${r(wName('close'), 'close')}${r(wName('disc'), 'disc')}</tbody></table></div></div>`;
 }
 const REQ = [['intN', 2, 'Şirket içi toplantı', 'Internal meetings'], ['extN', 2, 'Şirket dışı toplantı', 'External meetings'], ['ivN', 2, 'İş görüşmesi', 'Job interviews'], ['prN', 1, 'Sunum', 'Presentation']];
 function reqHtml(rep) {
@@ -487,10 +489,10 @@ async function aTasks() {
 const pairText = a => a.map(x => x.t + (x.en ? ' | ' + x.en : '')).join('\n');
 const parsePairs = s => s.split('\n').map(l => l.split('|').map(x => x.trim())).filter(l => l[0]).map(([t, en]) => ({ t, en: en || '' }));
 async function aSettings() {
-  const W = S.weights, d = ms(S.startAt) ? new Date(ms(S.startAt) + 3 * 36e5).toISOString().slice(0, 10) : '';
+  const W = { ...S.weights, weeks: weekShare(S.weights) }, d = ms(S.startAt) ? new Date(ms(S.startAt) + 3 * 36e5).toISOString().slice(0, 10) : '';
   const num = (k, tr, en) => `<div><label for="w-${k}">${L(tr, en)}</label><input id="w-${k}" type="number" min="0" max="100" step="any" required value="${W[k]}"></div>`;
   return { html: `<h1>${L('Ayarlar', 'Settings')}</h1><form id="xf" data-dirty><div class="card"><h2>${L('Dönem', 'Term')}</h2><div class="g"><div><label for="x-term">${L('Dönem adı', 'Term name')}</label><input id="x-term" required maxlength="60" value="${esc(S.term)}"></div><div><label for="x-start">${L('1. haftanın pazartesi günü', 'Monday of week 1')}</label><input id="x-start" type="date" value="${d}"></div><div><label for="x-end">${L('Son iş günü', 'Last working day')}</label><input id="x-end" type="date" value="${esc(S.endAt)}"></div></div><p class="mut sm mt">${L('Tarih girilince her haftanın son teslimi o haftanın pazar günü 23:59 olur. Boşsa süre sınırı yoktur.', 'Once set, each week is due on its Sunday at 23:59. If empty, there are no deadlines.')}</p></div>
-    <div class="card"><h2>${L('Not dağılımı', 'Grade weights')}</h2><div class="g">${num('open', 'Açılış anketi %', 'Opening questionnaire %')}${num('week', 'Her haftalık rapor %', 'Each weekly report %')}${num('best', 'Sayılan rapor adedi', 'Number of reports counted')}${num('close', 'Kapanış anketi ve görüşme %', 'Closing survey and interview %')}${num('disc', 'İş disiplini %', 'Work discipline %')}</div></div>
+    <div class="card"><h2>${L('Not dağılımı', 'Grade weights')}</h2><div class="g">${num('open', 'Açılış anketi %', 'Opening questionnaire %')}${num('weeks', 'Haftalık raporlar toplamı %', 'All weekly reports %')}${num('close', 'Kapanış anketi ve görüşme %', 'Closing survey and interview %')}${num('disc', 'İş disiplini %', 'Work discipline %')}</div><p class="mut sm mt">${L(`Bütün haftalık raporlar eşit sayılır: ${S.tasks.length} raporun her biri şu an %${n1(W.weeks / S.tasks.length)}. Gönderilmeyen rapor 0 sayılır.`, `All weekly reports count equally: each of the ${S.tasks.length} reports is now ${n1(W.weeks / S.tasks.length)}%. A missing report counts as 0.`)}</p></div>
     <div class="card"><h2>${L('Yönetici değerlendirme formu', 'Manager evaluation form')}</h2><p class="mut sm">${L('Her satıra bir madde: Türkçe | English', 'One item per line: Türkçe | English')}</p><label for="x-crit">${L('Ölçütler (1–5 puan)', 'Criteria (1–5)')}</label><textarea id="x-crit" rows="9" required>${esc(pairText(S.criteria))}</textarea><label for="x-per">${L('Değerlendirme dönemleri', 'Evaluation periods')}</label><textarea id="x-per" required>${esc(pairText(S.periods))}</textarea></div>
     <div class="card"><h2>${L('Kapanış anketi soruları', 'Closing survey questions')}</h2><textarea id="x-close" aria-label="${L('Kapanış anketi soruları', 'Closing survey questions')}" rows="6" placeholder="Türkçe | English">${esc(pairText(S.closeQs))}</textarea></div>
     <button class="btn">${L('Ayarları kaydet', 'Save settings')}</button></form>
@@ -499,7 +501,7 @@ async function aSettings() {
       $('#xf').onsubmit = e => { e.preventDefault(); const v = $('#x-start').value, start = v ? Date.parse(v + 'T00:00:00+03:00') : null;
         if (v && new Date(v + 'T12:00:00Z').getUTCDay() !== 1) return toast(L('Başlangıç tarihi pazartesi olmalı.', 'The start date must be a Monday.'), true);
         if (v && $('#x-end').value && $('#x-end').value <= v) return toast(L('Bitiş tarihi başlangıçtan sonra olmalı.', 'The end date must be after the start.'), true);
-        const w = Object.fromEntries(['open', 'week', 'best', 'close', 'disc'].map(k => [k, +$('#w-' + k).value])), sum = w.open + w.week * w.best + w.close + w.disc;
+        const w = Object.fromEntries(['open', 'weeks', 'close', 'disc'].map(k => [k, +$('#w-' + k).value])), sum = w.open + w.weeks + w.close + w.disc;
         if (Math.abs(sum - 100) > .01) return toast(L(`Not dağılımının toplamı 100 olmalı, şu an ${sum}.`, `The weights must add up to 100; they are ${sum}.`), true);
         run(() => saveSettings({ term: $('#x-term').value.trim(), startAt: start ? db.stamp(start) : null, endAt: $('#x-end').value || null, weights: w, criteria: parsePairs($('#x-crit').value), periods: parsePairs($('#x-per').value), closeQs: parsePairs($('#x-close').value) }), L('Ayarlar kaydedildi.', 'Settings saved.')).then(ok => ok && shell()); };
       $('#imp').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return;
