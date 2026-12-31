@@ -1,7 +1,8 @@
 // Varsayılan içerik. Admin sayfasında "Görevler" ve "Ayarlar" sekmelerinden değiştirilir; değişiklikler Firestore'a yazılır.
 const T = (w, t, x, tEn, xEn) => ({ w, t, x, tEn, xEn });
+export const CALENDAR = { start: '2027-02-22', end: '2027-06-04' };   // Bahar 2027
 export const DEFAULTS = {
-  term: 'Bahar 2027', startAt: null,
+  term: 'Bahar 2027',
   weights: { open: 10, week: 5, best: 12, close: 15, disc: 15 },
   tasks: [
     T(1, 'Tanışma ve ilk rapor', 'Yöneticiniz sizi ekibe tanıtır ve konumunuzu açıklar. Açılış anketini doldurun ve ilk haftalık raporunuzu gönderin.', 'Getting started', 'Your manager introduces you to the team and explains your position. Complete the opening questionnaire and submit your first weekly report.'),

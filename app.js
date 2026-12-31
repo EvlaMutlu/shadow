@@ -1,6 +1,6 @@
 import * as db from './db.js?v=3';
 import { ADMIN_EMAILS } from './firebase-config.js';
-import { DEFAULTS, FIELDS, OPEN_FIELDS, LEVELS, RUBRIC } from './defaults.js';
+import { DEFAULTS, CALENDAR, FIELDS, OPEN_FIELDS, LEVELS, RUBRIC } from './defaults.js?v=6';
 
 /* ---------- yardımcılar ---------- */
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -34,6 +34,8 @@ async function run(fn, ok) {
 const ms = x => x?.toMillis ? x.toMillis() : (typeof x === 'number' ? x : null);
 const fmt = x => { const m = ms(x); return m ? new Intl.DateTimeFormat(L('tr-TR', 'en-GB'), { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Istanbul' }).format(m) : ''; };
 const DAY = 864e5;
+const dOnly = m => new Intl.DateTimeFormat(L('tr-TR', 'en-GB'), { dateStyle: 'medium', timeZone: 'Europe/Istanbul' }).format(m);
+const termDates = () => { const s = ms(S.startAt); return s ? dOnly(s) + (S.endAt ? ' – ' + dOnly(Date.parse(S.endAt + 'T12:00:00+03:00')) : '') : ''; };
 const deadline = w => { const s = ms(S.startAt); return !s || w === 'close' ? null : s + 7 * DAY * Math.max(1, +w); };
 const isLate = (w, r) => { const d = deadline(w); return !!(d && r?.status === 'submitted' && ms(r.submittedAt) >= d); };
 const wName = w => w === '0' ? L('Açılış anketi', 'Opening questionnaire') : w === 'close' ? L('Kapanış anketi ve görüşme', 'Closing survey and interview') : w === 'disc' ? L('İş disiplini', 'Work discipline') : L(`${w}. hafta`, `Week ${w}`);
@@ -77,8 +79,11 @@ db.onUser(async u => {
       me = { role: a.role, pid: a.pid, name: p?.name || '' };
     }
     const s = await db.get('settings/main');
-    if (!s && me.role === 'admin') await db.write([['set', 'settings/main', DEFAULTS]]);
-    S = { ...structuredClone(DEFAULTS), ...(s || {}) };
+    const cal = { startAt: db.stamp(Date.parse(CALENDAR.start + 'T00:00:00+03:00')), endAt: CALENDAR.end };
+    S = { ...structuredClone(DEFAULTS), ...cal, ...(s || {}) };
+    if (me.role === 'admin' && !s) await db.write([['set', 'settings/main', { ...DEFAULTS, ...cal }]]);
+    // Takvim belli olmadan açılmış kayıt: bir kez doldur (admin sonradan boşaltırsa dokunma)
+    else if (me.role === 'admin' && s.endAt === undefined) { if (!s.startAt) S.startAt = cal.startAt; S.endAt = cal.endAt; await db.write([['merge', 'settings/main', { startAt: S.startAt, endAt: S.endAt }]]); }
   } catch (e) { console.error(e); me = null; shell(); return blocked(u, e); }
   shell();
 });
@@ -91,10 +96,10 @@ function blocked(u, e) {
   $('#re').onclick = () => location.reload(); $('#lo').onclick = () => db.logout();
 }
 const TABS = {
-  admin: [['students', 'Öğrenciler', 'Students'], ['managers', 'Yöneticiler', 'Managers'], ['academics', 'Danışmanlar', 'Academic supervisors'], ['assistants', 'Asistanlar', 'Assistants'], ['tasks', 'Görevler', 'Tasks'], ['settings', 'Ayarlar', 'Settings'], ['info', 'Program bilgileri', 'Programme info'], ['stats', 'İstatistik', 'Statistics']],
-  student: [['weeks', 'Görevlerim', 'My tasks'], ['result', 'Notum ve değerlendirme', 'My grade and evaluation'], ['info', 'Program bilgileri', 'Programme info'], ['stats', 'İstatistik', 'Statistics']],
-  manager: [['shadows', 'Gölgelerim', 'My shadows'], ['info', 'Program bilgileri', 'Programme info'], ['stats', 'İstatistik', 'Statistics']],
-  staff: [['mine', 'Öğrencilerim', 'My students'], ['guide', 'Danışman rehberi', "Supervisor's guide"], ['info', 'Program bilgileri', 'Programme info'], ['stats', 'İstatistik', 'Statistics']]
+  admin: [['students', 'Öğrenciler', 'Students'], ['managers', 'Yöneticiler', 'Managers'], ['academics', 'Danışmanlar', 'Academic supervisors'], ['assistants', 'Asistanlar', 'Assistants'], ['tasks', 'Görevler', 'Tasks'], ['settings', 'Ayarlar', 'Settings'], ['guide', 'Danışman rehberi', "Supervisor's guide"], ['stats', 'İstatistik', 'Statistics']],
+  student: [['weeks', 'Görevlerim', 'My tasks'], ['result', 'Notum ve değerlendirme', 'My grade and evaluation'], ['stats', 'İstatistik', 'Statistics']],
+  manager: [['shadows', 'Gölgelerim', 'My shadows'], ['stats', 'İstatistik', 'Statistics']],
+  staff: [['mine', 'Öğrencilerim', 'My students'], ['guide', 'Danışman rehberi', "Supervisor's guide"], ['stats', 'İstatistik', 'Statistics']]
 };
 const isStaff = () => ['academic', 'assistant'].includes(me?.role);
 function shell() {
@@ -102,7 +107,7 @@ function shell() {
   document.title = L('Gölge Yönetici Programı', 'Management Shadowing Program');
   $$('.langs button').forEach(b => { b.classList.toggle('on', b.dataset.lang === lang); b.setAttribute('aria-pressed', b.dataset.lang === lang); });
   $('#out').hidden = !me; $('#out').textContent = L('Çıkış', 'Sign out');
-  $('#who').innerHTML = me ? `<b>${esc(me.name)}</b>${me.role === 'admin' ? esc(S.term) : esc(role(me.role))}` : '';
+  $('#who').innerHTML = me ? `<b>${esc(me.name)}</b>${me.role === 'admin' ? esc(S.term) + (termDates() ? ', ' + termDates() : '') : esc(role(me.role))}` : '';
   const tabs = me ? TABS[isStaff() ? 'staff' : me.role] : [];
   if (me && !tabs.some(x => x[0] === tab)) tab = tabs[0][0];
   $('#tabs').innerHTML = tabs.map(([k, tr, en]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${L(tr, en)}</button>`).join('');
@@ -112,7 +117,7 @@ function shell() {
 let seq = 0;
 async function render() {
   const n = ++seq; dirty = false;
-  const V = { students: aStudents, managers: () => aPeople('manager'), academics: () => aPeople('academic'), assistants: () => aPeople('assistant'), tasks: aTasks, settings: aSettings, info: vInfo, guide: vGuide, stats: vStats, weeks: vMyWeeks, result: vMyResult, shadows: vShadows, mine: vMine };
+  const V = { students: aStudents, managers: () => aPeople('manager'), academics: () => aPeople('academic'), assistants: () => aPeople('assistant'), tasks: aTasks, settings: aSettings, guide: vGuide, stats: vStats, weeks: vMyWeeks, result: vMyResult, shadows: vShadows, mine: vMine };
   app.innerHTML = `<p class="empty">${L('Yükleniyor…', 'Loading…')}</p>`;
   try { const f = view || V[tab]; const mount = await f(); if (n !== seq) return; app.innerHTML = mount.html; mount.bind?.(); }
   catch (e) { if (n !== seq) return; console.error(e); app.innerHTML = `<div class="card"><p>${esc(errText(e))}</p><button class="btn ghost" id="again">${L('Tekrar dene', 'Try again')}</button></div>`; $('#again').onclick = render; }
@@ -209,7 +214,7 @@ async function vMyWeeks() {
   const d = await loadStudent(me.pid);
   const row = w => { const k = task(w), dl = deadline(w); return `<button class="week" data-w="${w}"><b>${w === 'close' ? '✓' : w}</b><span>${esc(k ? L(k.t, k.tEn) : wName(w))}${dl ? `<small>${L('Son teslim: ', 'Due: ')}${fmt(dl - 6e4)}</small>` : ''}</span><span class="st">${status(w, d)}</span></button>`; };
   const s = d.st;
-  return { html: `<h1>${L('Haftalık görevlerim', 'My weekly tasks')}</h1>
+  return { html: `<h1>${L('Haftalık görevlerim', 'My weekly tasks')}</h1>${termDates() ? `<p class="mut">${esc(S.term)}: ${termDates()}</p>` : ''}
     <div class="card sm g"><div><span class="mut">${role('manager')}</span><br>${esc(s.managerName || '–')}${s.company ? ', ' + esc(s.company) : ''}</div><div><span class="mut">${L('Departman', 'Department')}</span><br>${esc(s.gypDept || '–')}</div><div><span class="mut">${role('academic')}</span><br>${esc(s.academicName || '–')}</div><div><span class="mut">${role('assistant')}</span><br>${esc(s.assistantName || '–')}</div></div>
     ${reqHtml(d.rep)}<div class="weeks">${weekIds().map(row).join('')}</div>`,
     bind() { $$('.week').forEach(b => b.onclick = () => go(() => vWeek(me.pid, b.dataset.w))); } };
@@ -469,42 +474,42 @@ const parsePairs = s => s.split('\n').map(l => l.split('|').map(x => x.trim())).
 async function aSettings() {
   const W = S.weights, d = ms(S.startAt) ? new Date(ms(S.startAt) + 3 * 36e5).toISOString().slice(0, 10) : '';
   const num = (k, tr, en) => `<div><label for="w-${k}">${L(tr, en)}</label><input id="w-${k}" type="number" min="0" max="100" step="any" required value="${W[k]}"></div>`;
-  return { html: `<h1>${L('Ayarlar', 'Settings')}</h1><form id="xf" data-dirty><div class="card"><h2>${L('Dönem', 'Term')}</h2><div class="g"><div><label for="x-term">${L('Dönem adı', 'Term name')}</label><input id="x-term" required maxlength="60" value="${esc(S.term)}"></div><div><label for="x-start">${L('1. haftanın pazartesi günü', 'Monday of week 1')}</label><input id="x-start" type="date" value="${d}"></div></div><p class="mut sm mt">${L('Tarih girilince her haftanın son teslimi o haftanın pazar günü 23:59 olur. Boşsa süre sınırı yoktur.', 'Once set, each week is due on its Sunday at 23:59. If empty, there are no deadlines.')}</p></div>
+  return { html: `<h1>${L('Ayarlar', 'Settings')}</h1><form id="xf" data-dirty><div class="card"><h2>${L('Dönem', 'Term')}</h2><div class="g"><div><label for="x-term">${L('Dönem adı', 'Term name')}</label><input id="x-term" required maxlength="60" value="${esc(S.term)}"></div><div><label for="x-start">${L('1. haftanın pazartesi günü', 'Monday of week 1')}</label><input id="x-start" type="date" value="${d}"></div><div><label for="x-end">${L('Son iş günü', 'Last working day')}</label><input id="x-end" type="date" value="${esc(S.endAt)}"></div></div><p class="mut sm mt">${L('Tarih girilince her haftanın son teslimi o haftanın pazar günü 23:59 olur. Boşsa süre sınırı yoktur.', 'Once set, each week is due on its Sunday at 23:59. If empty, there are no deadlines.')}</p></div>
     <div class="card"><h2>${L('Not dağılımı', 'Grade weights')}</h2><div class="g">${num('open', 'Açılış anketi %', 'Opening questionnaire %')}${num('week', 'Her haftalık rapor %', 'Each weekly report %')}${num('best', 'Sayılan rapor adedi', 'Number of reports counted')}${num('close', 'Kapanış anketi ve görüşme %', 'Closing survey and interview %')}${num('disc', 'İş disiplini %', 'Work discipline %')}</div></div>
     <div class="card"><h2>${L('Yönetici değerlendirme formu', 'Manager evaluation form')}</h2><p class="mut sm">${L('Her satıra bir madde: Türkçe | English', 'One item per line: Türkçe | English')}</p><label for="x-crit">${L('Ölçütler (1–5 puan)', 'Criteria (1–5)')}</label><textarea id="x-crit" rows="9" required>${esc(pairText(S.criteria))}</textarea><label for="x-per">${L('Değerlendirme dönemleri', 'Evaluation periods')}</label><textarea id="x-per" required>${esc(pairText(S.periods))}</textarea></div>
     <div class="card"><h2>${L('Kapanış anketi soruları', 'Closing survey questions')}</h2><textarea id="x-close" aria-label="${L('Kapanış anketi soruları', 'Closing survey questions')}" rows="6" placeholder="Türkçe | English">${esc(pairText(S.closeQs))}</textarea></div>
     <button class="btn">${L('Ayarları kaydet', 'Save settings')}</button></form>
-    <div class="card mt"><h2>${L('İçerik dosyası yükle', 'Load content file')}</h2><p>${L('Program bilgileri, danışman rehberi ve geçmiş yıl kayıtlarını içeren .json dosyasını buradan yükleyin.', 'Load the .json file with programme info, supervisor guide and past-year records here.')}</p><label class="btn ghost" style="display:inline-block" for="imp">${L('Dosya seç', 'Choose file')}</label><input id="imp" type="file" accept=".json,application/json" hidden></div>`,
+    <div class="card mt"><h2>${L('İçerik dosyası yükle', 'Load content file')}</h2><p>${L('Danışman rehberini ve geçmiş yıl kayıtlarını içeren .json dosyasını buradan yükleyin.', 'Load the .json file with the supervisor guide and past-year records here.')}</p><label class="btn ghost" style="display:inline-block" for="imp">${L('Dosya seç', 'Choose file')}</label><input id="imp" type="file" accept=".json,application/json" hidden></div>`,
     bind() {
       $('#xf').onsubmit = e => { e.preventDefault(); const v = $('#x-start').value, start = v ? Date.parse(v + 'T00:00:00+03:00') : null;
         if (v && new Date(v + 'T12:00:00Z').getUTCDay() !== 1) return toast(L('Başlangıç tarihi pazartesi olmalı.', 'The start date must be a Monday.'), true);
+        if (v && $('#x-end').value && $('#x-end').value <= v) return toast(L('Bitiş tarihi başlangıçtan sonra olmalı.', 'The end date must be after the start.'), true);
         const w = Object.fromEntries(['open', 'week', 'best', 'close', 'disc'].map(k => [k, +$('#w-' + k).value])), sum = w.open + w.week * w.best + w.close + w.disc;
         if (Math.abs(sum - 100) > .01) return toast(L(`Not dağılımının toplamı 100 olmalı, şu an ${sum}.`, `The weights must add up to 100; they are ${sum}.`), true);
-        run(() => saveSettings({ term: $('#x-term').value.trim(), startAt: start ? db.stamp(start) : null, weights: w, criteria: parsePairs($('#x-crit').value), periods: parsePairs($('#x-per').value), closeQs: parsePairs($('#x-close').value) }), L('Ayarlar kaydedildi.', 'Settings saved.')).then(ok => ok && shell()); };
+        run(() => saveSettings({ term: $('#x-term').value.trim(), startAt: start ? db.stamp(start) : null, endAt: $('#x-end').value || null, weights: w, criteria: parsePairs($('#x-crit').value), periods: parsePairs($('#x-per').value), closeQs: parsePairs($('#x-close').value) }), L('Ayarlar kaydedildi.', 'Settings saved.')).then(ok => ok && shell()); };
       $('#imp').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return;
         run(async () => { let j; try { j = JSON.parse(await f.text()); } catch { throw L('dosya okunamadı', 'could not read the file'); } if (j.kind !== 'gyp-content') throw L('bu bir içerik dosyası değil', 'this is not a content file');
-          if (!confirm(L('Program bilgileri, rehber ve dosyadaki yılların istatistik kayıtları bu dosyadakilerle değiştirilsin mi?', 'Replace the programme info, guide and statistics for the years in this file?'))) return false;
-          await db.write(Object.entries(j.docs).filter(([p]) => /^(info\/(all|staff)|archive(Staff)?\/\d{4})$/.test(p)).map(([p, d]) => ['set', p, d])); toast(L('İçerik yüklendi.', 'Content loaded.')); }); };
+          if (!confirm(L('Danışman rehberi ve dosyadaki yılların istatistik kayıtları bu dosyadakilerle değiştirilsin mi?', 'Replace the guide and statistics for the years in this file?'))) return false;
+          await db.write(Object.entries(j.docs).filter(([p]) => /^(info\/staff|archive(Staff)?\/\d{4})$/.test(p)).map(([p, d]) => ['set', p, d])); toast(L('İçerik yüklendi.', 'Content loaded.')); }); };
     } };
 }
 
-/* ---------- program bilgileri ---------- */
+/* ---------- danışman rehberi ---------- */
 async function infoPage(path, title) {
   const d = await db.get(path), sec = d?.sections || [];
   return { html: `<h1>${title}</h1><div class="card">${sec.map((s, i) => `<details ${i ? '' : 'open'}><summary>${esc(L(s.t, s.tEn))}</summary>${rich(L(s.x, s.xEn))}</details>`).join('') || `<p class="empty">${L('Henüz içerik eklenmedi.', 'No content yet.')}</p>`}</div>`, sec };
 }
-async function vInfo() {
-  const p = await infoPage('info/all', L('Program bilgileri', 'Programme info'));
+async function vGuide() {
+  const p = await infoPage('info/staff', L('Danışman rehberi', "Supervisor's guide"));
   if (me.role !== 'admin') return p;
-  return { html: p.html + `<div class="row"><button class="btn" data-e="all">${L('Program bilgilerini düzenle', 'Edit programme info')}</button><button class="btn ghost" data-e="staff">${L('Danışman rehberini gör ve düzenle', "View and edit supervisor's guide")}</button></div>`, bind() { $$('[data-e]').forEach(b => b.onclick = () => go(() => aEditInfo(b.dataset.e))); } };
+  return { html: p.html + `<button class="btn" id="eg">${L('Rehberi düzenle', 'Edit guide')}</button>`, bind() { $('#eg').onclick = () => go(aEditGuide); } };
 }
-const vGuide = () => infoPage('info/staff', L('Danışman rehberi', "Supervisor's guide"));
-async function aEditInfo(id) {
-  const sec = (await db.get('info/' + id))?.sections || [];
+async function aEditGuide() {
+  const sec = (await db.get('info/staff'))?.sections || [];
   const one = s => `<fieldset class="card"><div class="g"><div><label>Başlık (TR)<input data-k="t" value="${esc(s.t)}"></label><label>Metin (TR)<textarea data-k="x" rows="7">${esc(s.x)}</textarea></label></div><div><label>Title (EN)<input data-k="tEn" value="${esc(s.tEn)}"></label><label>Text (EN)<textarea data-k="xEn" rows="7">${esc(s.xEn)}</textarea></label></div></div><button type="button" class="btn bad sm mt" data-x>${L('Bölümü çıkar', 'Remove section')}</button></fieldset>`;
-  return { html: `<p><button class="link" id="bk">← ${L('Program bilgileri', 'Programme info')}</button></p><h1>${id === 'all' ? L('Program bilgileri', 'Programme info') : L('Danışman rehberi', "Supervisor's guide")}</h1><p class="mut">${id === 'all' ? L('Giriş yapan herkes görür.', 'Visible to everyone signed in.') : L('Yalnızca danışman, asistan ve admin görür.', 'Visible only to academics, assistants and the admin.')} ${L('"- " ile başlayan satırlar madde olur.', 'Lines starting with "- " become bullets.')}</p><form id="nf" data-dirty><div id="secs">${sec.map(one).join('')}</div><div class="row"><button class="btn">${L('Kaydet', 'Save')}</button><button type="button" class="btn ghost" id="ad">${L('Bölüm ekle', 'Add section')}</button></div></form>`,
+  return { html: `<p><button class="link" id="bk">← ${L('Danışman rehberi', "Supervisor's guide")}</button></p><h1>${L('Danışman rehberini düzenle', "Edit supervisor's guide")}</h1><p class="mut">${L('Yalnızca danışman, asistan ve admin görür.', 'Visible only to academics, assistants and the admin.')} ${L('"- " ile başlayan satırlar madde olur.', 'Lines starting with "- " become bullets.')}</p><form id="nf" data-dirty><div id="secs">${sec.map(one).join('')}</div><div class="row"><button class="btn">${L('Kaydet', 'Save')}</button><button type="button" class="btn ghost" id="ad">${L('Bölüm ekle', 'Add section')}</button></div></form>`,
     bind() { $('#bk').onclick = () => leaveOk() && go(null); $('#ad').onclick = () => { $('#secs').insertAdjacentHTML('beforeend', one({})); dirty = true; }; $('#secs').onclick = e => { if (e.target.matches('[data-x]')) { e.target.closest('fieldset').remove(); dirty = true; } };
-      $('#nf').onsubmit = e => { e.preventDefault(); const sections = $$('#secs fieldset').map(f => Object.fromEntries($$('[data-k]', f).map(i => [i.dataset.k, i.value.trim()]))).filter(s => s.t || s.x); run(() => db.write([['set', 'info/' + id, { sections }]]), L('Kaydedildi.', 'Saved.')).then(ok => { if (ok) { dirty = false; go(null); } }); }; } };
+      $('#nf').onsubmit = e => { e.preventDefault(); const sections = $$('#secs fieldset').map(f => Object.fromEntries($$('[data-k]', f).map(i => [i.dataset.k, i.value.trim()]))).filter(s => s.t || s.x); run(() => db.write([['set', 'info/staff', { sections }]]), L('Kaydedildi.', 'Saved.')).then(ok => { if (ok) { dirty = false; go(null); } }); }; } };
 }
 
 /* ---------- istatistik ---------- */
