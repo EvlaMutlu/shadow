@@ -112,7 +112,7 @@ function blocked(u, e) {
   $('#re').onclick = () => location.reload(); $('#lo').onclick = () => db.logout();
 }
 const TABS = {
-  admin: [['students', 'Öğrenciler', 'Students'], ['managers', 'Yöneticiler', 'Managers'], ['academics', 'Danışmanlar', 'Academic supervisors'], ['assistants', 'Asistanlar', 'Assistants'], ['tasks', 'Görevler', 'Tasks'], ['settings', 'Ayarlar', 'Settings'], ['stats', 'İstatistik', 'Statistics']],
+  admin: [['students', 'Öğrenciler', 'Students'], ['managers', 'Yöneticiler', 'Managers'], ['academics', 'Danışmanlar', 'Academic supervisors'], ['tasks', 'Görevler', 'Tasks'], ['settings', 'Ayarlar', 'Settings'], ['stats', 'İstatistik', 'Statistics']],
   student: [['weeks', 'Görevlerim', 'My tasks'], ['result', 'Notum ve değerlendirme', 'My grade and evaluation'], ['stats', 'İstatistik', 'Statistics']],
   manager: [['shadows', 'Gölgelerim', 'My shadows'], ['stats', 'İstatistik', 'Statistics']],
   staff: [['mine', 'Öğrencilerim', 'My students'], ['stats', 'İstatistik', 'Statistics']]
@@ -133,7 +133,7 @@ function shell() {
 let seq = 0;
 async function render() {
   const n = ++seq; dirty = false;
-  const V = { students: aStudents, managers: () => aPeople('manager'), academics: () => aPeople('academic'), assistants: () => aPeople('assistant'), tasks: aTasks, settings: aSettings, stats: vStats, weeks: vMyWeeks, result: vMyResult, shadows: vShadows, mine: vMine };
+  const V = { students: aStudents, managers: () => aPeople('manager'), academics: () => aPeople('academic'), tasks: aTasks, settings: aSettings, stats: vStats, weeks: vMyWeeks, result: vMyResult, shadows: vShadows, mine: vMine };
   app.innerHTML = `<p class="empty">${L('Yükleniyor…', 'Loading…')}</p>`;
   try { const f = view || V[tab]; const mount = await Promise.race([f(), new Promise((_, no) => setTimeout(() => no({ code: 'unavailable' }), 15000))]); if (n !== seq) return; app.innerHTML = mount.html; mount.bind?.(); }
   catch (e) { if (n !== seq) return; console.error(e); app.innerHTML = `<div class="card"><p>${esc(errText(e))}</p><button class="btn ghost" id="again">${L('Tekrar dene', 'Try again')}</button></div>`; $('#again').onclick = render; }
@@ -376,8 +376,7 @@ async function vEval(sid, j) {
 /* ---------- admin: kişiler ---------- */
 const KIND = {
   manager: { c: 'managerId', h: ['Yöneticiler', 'Managers'], add: ['Yeni yönetici ekle', 'Add a new manager'], btn: ['Yöneticiyi ekle', 'Add manager'], f: [['name', 'Ad soyad', 'Full name'], ['company', 'Firma', 'Company'], ['dept', 'Departman', 'Department'], ['email', 'E-posta', 'Email'], ['phone', 'Telefon', 'Phone']] },
-  academic: { c: 'academicId', h: ['Danışmanlar', 'Academic supervisors'], add: ['Yeni danışman ekle', 'Add a new academic supervisor'], btn: ['Danışmanı ekle', 'Add supervisor'], f: [['name', 'Ad soyad', 'Full name'], ['dept', 'Bölüm', 'Department'], ['email', 'E-posta', 'Email'], ['phone', 'Telefon', 'Phone']] },
-  assistant: { c: 'assistantId', h: ['Asistanlar', 'Research assistants'], add: ['Yeni asistan ekle', 'Add a new assistant'], btn: ['Asistanı ekle', 'Add assistant'], f: [['name', 'Ad soyad', 'Full name'], ['dept', 'Bölüm', 'Department'], ['email', 'E-posta', 'Email'], ['phone', 'Telefon', 'Phone']] }
+  academic: { c: 'academicId', h: ['Danışmanlar', 'Academic supervisors'], add: ['Yeni danışman ekle', 'Add a new academic supervisor'], btn: ['Danışmanı ekle', 'Add supervisor'], f: [['name', 'Ad soyad', 'Full name'], ['dept', 'Bölüm', 'Department'], ['email', 'E-posta', 'Email'], ['phone', 'Telefon', 'Phone']] }
 };
 const inputs = (f, v = {}) => `<div class="g">${f.map(([k, tr, en]) => `<div><label for="i-${k}">${L(tr, en)}</label><input id="i-${k}" maxlength="200" ${k === 'name' ? 'required' : ''} ${k === 'email' ? 'type="email"' : ''} value="${esc(v[k])}"></div>`).join('')}</div>`;
 const readIn = f => Object.fromEntries(f.map(([k]) => [k, $('#i-' + k).value.trim()]));
@@ -389,7 +388,7 @@ async function account(pid, r, extra) {   // yeni kod + hesap; extra: aynı anda
 const codeCell = (codes, id) => `<span class="code">${esc(codes[id]?.code || '–')}</span><br><button class="link sm" data-copy="${esc(codes[id]?.code || '')}">${L('Kopyala', 'Copy')}</button> <button class="link sm" data-nc="${id}">${L('Yenile', 'Renew')}</button>`;
 function bindCodes(roleOf) {
   $$('[data-copy]').forEach(b => b.onclick = () => navigator.clipboard.writeText(b.dataset.copy).then(() => toast(L('Kod kopyalandı.', 'Code copied.')), () => toast(b.dataset.copy)));
-  $$('[data-nc]').forEach(b => b.onclick = () => confirm(L('Yeni kod verilsin mi? Eski kod çalışmaz olur.', 'Issue a new code? The old one will stop working.')) && run(() => account(b.dataset.nc, roleOf, []), L('Yeni kod hazır.', 'New code ready.')).then(ok => ok && render()));
+  $$('[data-nc]').forEach(b => b.onclick = () => confirm(L('Yeni kod verilsin mi? Eski kod çalışmaz olur.', 'Issue a new code? The old one will stop working.')) && run(() => account(b.dataset.nc, typeof roleOf === 'function' ? roleOf(b.dataset.nc) : roleOf, []), L('Yeni kod hazır.', 'New code ready.')).then(ok => ok && render()));
 }
 const codeMap = async () => Object.fromEntries((await db.list('codes')).map(c => [c.id, c]));
 async function aPeople(kind) {
@@ -452,12 +451,25 @@ const hasDemo = codes => Object.values(DEMO).some(id => codes[id]);
 const demoCard = codes => `<div class="card"><h2>${L('Deneme kişileri', 'Test people')}</h2>${hasDemo(codes)
   ? `<p>${L('Öğrenci, Danışman ve Yönetici girişlerinin üçünde de bu kodu kullanın:', 'Use this code for all three sign-ins (Student, Supervisor, Manager):')} <b class="code">${esc(codes[DEMO.student]?.code || '–')}</b></p><p class="mut sm">${L('Asistan ekranı için Danışman girişinde: ', 'For the Research Assistant screen, under Supervisor: ')}<span class="code">${esc(codes[DEMO.assistant]?.code || '–')}</span></p><button class="btn bad" id="dx">${L('Deneme kişilerini sil', 'Delete test people')}</button>`
   : `<p>${L('Birbirine atanmış bir deneme öğrencisi, danışmanı, asistanı ve yöneticisi oluşturur. Üç girişte de aynı kod çalışır.', 'Creates a linked test student, supervisor, assistant and manager. The same code works for all three sign-ins.')}</p><button class="btn" id="dc">${L('Deneme kişilerini oluştur', 'Create test people')}</button>`}</div>`;
+/* Asistanlar: ayrı sekme yok, öğrenciler sayfasından eklenir ve atanır */
+const assistantCard = (as, st, codes) => `<div class="card"><h2>${L('Asistanlar', 'Assistants')}</h2>${as.length ? `<div class="tw"><table><thead><tr><th>${L('Ad soyad', 'Name')}</th><th>${L('Öğrencileri', 'Students')}</th><th>${L('Giriş kodu', 'Code')}</th><th></th></tr></thead><tbody>${as.map(a => `<tr><td><b>${esc(a.name)}</b></td><td>${st.filter(s => s.assistantId === a.id).map(s => esc(s.name)).join(', ') || '–'}</td><td>${codeCell(codes, a.id)}</td><td><button class="link sm" data-ra="${a.id}">${L('Sil', 'Delete')}</button></td></tr>`).join('')}</tbody></table></div>` : ''}
+  <form id="af"><label for="an">${L('Asistan ekle (birden fazlaysa virgülle ayırın)', 'Add assistants (separate names with commas)')}</label><div class="row"><input id="an" required maxlength="500" style="flex:1;min-width:220px"><button class="btn">${L('Ekle', 'Add')}</button></div></form></div>`;
+function bindAssistants(as, st, codes) {
+  const low = x => x.toLocaleLowerCase('tr');
+  $('#af').onsubmit = e => { e.preventDefault(); const have = new Set(as.map(a => low(a.name))), names = [];
+    for (const n of $('#an').value.split(/[,;\n]/).map(x => x.trim().replace(/\s+/g, ' ')).filter(Boolean)) if (!have.has(low(n))) { have.add(low(n)); names.push(n); }
+    if (!names.length) return toast(L('Bu asistanlar zaten ekli.', 'These assistants are already added.'), true);
+    run(async () => { for (const name of names) { const id = newId(); await account(id, 'assistant', [['set', 'people/' + id, { name, role: 'assistant', dept: '', email: '', phone: '' }]]); } }, L('Asistanlar eklendi.', 'Assistants added.')).then(() => render()); };
+  $$('[data-aa]').forEach(x => x.onchange = () => run(() => db.write([['merge', 'students/' + x.dataset.aa, link('assistant', as.find(a => a.id === x.value))]]), L('Asistan ataması kaydedildi.', 'Assistant assignment saved.')).then(() => render()));
+  $$('[data-ra]').forEach(b => b.onclick = () => { const a = as.find(x => x.id === b.dataset.ra); if (!confirm(L(`${a.name} silinsin mi? Giriş kodu çalışmaz olur, öğrencilerinden kaldırılır. Verdiği puan ve yorumlar kalır.`, `Delete ${a.name}? The code will stop working and their students are unassigned. Their scores and comments are kept.`))) return;
+    run(() => db.write([...st.filter(s => s.assistantId === a.id).map(s => ['merge', 'students/' + s.id, link('assistant', null)]), ['del', 'people/' + a.id], ['del', 'codes/' + a.id], ...(codes[a.id] ? [['del', 'accounts/' + codes[a.id].uid]] : [])]), L('Silindi.', 'Deleted.')).then(ok => ok && render()); });
+}
 async function aStudents() {
   const [st, P, codes] = await Promise.all([db.list('students'), staffLists(), codeMap()]); st.sort(byName);
   return { html: `<h1>${L('Öğrenciler', 'Students')}</h1>${demoCard(codes)}<form class="card" id="sf"><h2>${L('Yeni öğrenci', 'New student')}</h2>${studentForm(P)}<button class="btn mt">${L('Ekle', 'Add')}</button></form>
-    <div class="card tw">${st.length ? `<table><thead><tr><th>${L('Öğrenci', 'Student')}</th><th>${role('manager')}</th><th>${role('academic')}</th><th>${role('assistant')}</th><th>${L('Giriş kodu', 'Code')}</th><th></th></tr></thead><tbody>${st.map(s => `<tr><td><button class="link" data-s="${s.id}"><b>${esc(s.name)}</b></button><br><span class="mut sm">${esc([s.no, s.program].filter(Boolean).join(' · '))}</span></td><td>${esc(s.managerName || '–')}<br><span class="mut sm">${esc([s.company, s.gypDept].filter(Boolean).join(', '))}</span></td><td>${esc(s.academicName || '–')}</td><td>${esc(s.assistantName || '–')}</td><td>${codeCell(codes, s.id)}</td><td><button class="link sm" data-ed="${s.id}">${L('Düzenle', 'Edit')}</button><br><button class="link sm" data-rm="${s.id}">${L('Sil', 'Delete')}</button></td></tr>`).join('')}</tbody></table>` : `<p class="empty">${L('Henüz öğrenci yok.', 'No students yet.')}</p>`}</div>`,
+    <div class="card tw">${st.length ? `<table><thead><tr><th>${L('Öğrenci', 'Student')}</th><th>${role('manager')}</th><th>${role('academic')}</th><th>${role('assistant')}</th><th>${L('Giriş kodu', 'Code')}</th><th></th></tr></thead><tbody>${st.map(s => `<tr><td><button class="link" data-s="${s.id}"><b>${esc(s.name)}</b></button><br><span class="mut sm">${esc([s.no, s.program].filter(Boolean).join(' · '))}</span></td><td>${esc(s.managerName || '–')}<br><span class="mut sm">${esc([s.company, s.gypDept].filter(Boolean).join(', '))}</span></td><td>${esc(s.academicName || '–')}</td><td><select data-aa="${s.id}" aria-label="${L('Asistan', 'Assistant')}: ${esc(s.name)}" style="min-width:150px">${opts(P.assistant, s.assistantId, L('Seçilmedi', 'Not selected'))}</select></td><td>${codeCell(codes, s.id)}</td><td><button class="link sm" data-ed="${s.id}">${L('Düzenle', 'Edit')}</button><br><button class="link sm" data-rm="${s.id}">${L('Sil', 'Delete')}</button></td></tr>`).join('')}</tbody></table>` : `<p class="empty">${L('Henüz öğrenci yok.', 'No students yet.')}</p>`}</div>${assistantCard(P.assistant, st, codes)}`,
     bind() {
-      bindCodes('student');
+      bindCodes(id => P.assistant.some(a => a.id === id) ? 'assistant' : 'student'); bindAssistants(P.assistant, st, codes);
       $('#dc')?.addEventListener('click', () => run(makeDemo, L('Deneme kişileri hazır.', 'Test people are ready.')).then(ok => ok && render()));
       $('#dx')?.addEventListener('click', () => confirm(L('Deneme kişileri ve deneme raporları silinsin mi?', 'Delete the test people and their reports?')) && run(() => dropDemo(st, codes), L('Silindi.', 'Deleted.')).then(ok => ok && render()));
       $('#sf').onsubmit = e => { e.preventDefault(); const v = readStudent(P), id = newId(); run(() => account(id, 'student', [['set', 'students/' + id, v]]), L('Eklendi, giriş kodu listede.', 'Added. The code is in the list.')).then(ok => ok && render()); };
