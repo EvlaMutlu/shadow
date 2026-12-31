@@ -1,6 +1,8 @@
 // Varsayılan içerik. Admin sayfasında "Görevler" ve "Ayarlar" sekmelerinden değiştirilir; değişiklikler Firestore'a yazılır.
 const T = (w, t, x, tEn, xEn) => ({ w, t, x, tEn, xEn });
 export const CALENDAR = { start: '2027-02-22', end: '2027-06-04' };   // Bahar 2027
+// Asistan ekleme listesinde çıkan adlar
+export const ASSISTANTS = ['Müge Çevik', 'Batuhan Gürs', 'Cansu Ece Öner', 'Feridun Aydınlı'];
 export const DEFAULTS = {
   term: 'Bahar 2027',
   weights: { open: 10, weeks: 60, close: 15, disc: 15 },

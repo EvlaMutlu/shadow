@@ -1,6 +1,6 @@
 import * as db from './db.js?v=3';
 import { ADMIN_EMAILS } from './firebase-config.js';
-import { DEFAULTS, CALENDAR, FIELDS, OPEN_FIELDS, LEVELS, RUBRIC } from './defaults.js?v=9';
+import { DEFAULTS, CALENDAR, ASSISTANTS, FIELDS, OPEN_FIELDS, LEVELS, RUBRIC } from './defaults.js?v=13';
 
 /* ---------- yardımcılar ---------- */
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -440,14 +440,18 @@ async function dropDemo(st, codes) {
 const hasDemo = codes => Object.values(DEMO).some(id => codes[id]);
 const demoCard = codes => hasDemo(codes) ? `<div class="card"><h2>${L('Deneme kişileri', 'Test people')}</h2><p>${L('Daha önce oluşturduğunuz deneme kişileri duruyor. Silince bu kutu da kalkar.', 'The test people you created earlier are still here. This box disappears once you delete them.')} ${L('Kod:', 'Code:')} <b class="code">${esc(codes[DEMO.student]?.code || '–')}</b></p><button class="btn bad" id="dx">${L('Deneme kişilerini sil', 'Delete test people')}</button></div>` : '';
 /* Asistanlar: ayrı sekme yok, öğrenciler sayfasından eklenir ve atanır */
+const low = x => x.toLocaleLowerCase('tr');
+const asLeft = as => ASSISTANTS.filter(n => !as.some(a => low(a.name) === low(n)));
+const asOptions = as => { const left = asLeft(as); return `<option value="">${L('Asistan seçin…', 'Choose an assistant…')}</option>` + (left.length > 1 ? `<option value="*">${L(`Listedekilerin hepsi (${left.length} kişi)`, `Everyone on the list (${left.length})`)}</option>` : '') + left.map(n => `<option value="=${esc(n)}">${esc(n)}</option>`).join('') + `<option value="+">${L('Listede olmayan biri…', 'Someone not on the list…')}</option>`; };
 const assistantCard = (as, st, codes) => `<div class="card"><h2>${L('Asistanlar', 'Assistants')}</h2>${as.length ? `<div class="tw"><table><thead><tr><th>${L('Ad soyad', 'Name')}</th><th>${L('Öğrencileri', 'Students')}</th><th>${L('Giriş kodu', 'Code')}</th><th></th></tr></thead><tbody>${as.map(a => `<tr><td><b>${esc(a.name)}</b></td><td>${st.filter(s => s.assistantId === a.id).map(s => esc(s.name)).join(', ') || '–'}</td><td>${codeCell(codes, a.id)}</td><td><button class="link sm" data-ra="${a.id}">${L('Sil', 'Delete')}</button></td></tr>`).join('')}</tbody></table></div>` : ''}
-  <form id="af"><label for="an">${L('Asistan ekle (birden fazlaysa virgülle ayırın)', 'Add assistants (separate names with commas)')}</label><div class="row"><input id="an" required maxlength="500" style="flex:1;min-width:220px"><button class="btn">${L('Ekle', 'Add')}</button></div></form></div>`;
+  <form id="af"><label for="ap">${L('Asistan ekle', 'Add assistant')}</label><div class="row"><select id="ap" required style="flex:1;min-width:220px">${asOptions(as)}</select><button class="btn">${L('Ekle', 'Add')}</button></div><div id="ao" hidden><label for="an">${L('Ad soyad', 'Full name')}</label><input id="an" maxlength="200"></div></form></div>`;
 function bindAssistants(as, st, codes) {
-  const low = x => x.toLocaleLowerCase('tr');
-  $('#af').onsubmit = e => { e.preventDefault(); const have = new Set(as.map(a => low(a.name))), names = [];
-    for (const n of $('#an').value.split(/[,;\n]/).map(x => x.trim().replace(/\s+/g, ' ')).filter(Boolean)) if (!have.has(low(n))) { have.add(low(n)); names.push(n); }
-    if (!names.length) return toast(L('Bu asistanlar zaten ekli.', 'These assistants are already added.'), true);
-    run(async () => { for (const name of names) { const id = newId(); await account(id, 'assistant', [['set', 'people/' + id, { name, role: 'assistant', dept: '', email: '', phone: '' }]]); } }, L('Asistanlar eklendi.', 'Assistants added.')).then(() => render()); };
+  $('#ap').onchange = () => { const other = $('#ap').value === '+'; $('#ao').hidden = !other; $('#an').required = other; if (other) $('#an').focus(); };
+  $('#af').onsubmit = e => { e.preventDefault(); const v = $('#ap').value, typed = $('#an').value.trim().replace(/\s+/g, ' ');
+    const names = v === '*' ? asLeft(as) : v === '+' ? (typed ? [typed] : []) : v ? [v.slice(1)] : [];
+    if (!names.length) return;
+    if (as.some(a => low(a.name) === low(names[0]))) return toast(L('Bu asistan zaten ekli.', 'This assistant is already added.'), true);
+    run(async () => { for (const name of names) { const id = newId(); await account(id, 'assistant', [['set', 'people/' + id, { name, role: 'assistant', dept: '', email: '', phone: '' }]]); } }, L('Eklendi, giriş kodu listede.', 'Added. The code is in the list.')).then(() => render()); };
   $$('[data-aa]').forEach(x => x.onchange = () => run(() => db.write([['merge', 'students/' + x.dataset.aa, link('assistant', as.find(a => a.id === x.value))]]), L('Asistan ataması kaydedildi.', 'Assistant assignment saved.')).then(() => render()));
   $$('[data-ra]').forEach(b => b.onclick = () => { const a = as.find(x => x.id === b.dataset.ra); if (!confirm(L(`${a.name} silinsin mi? Giriş kodu çalışmaz olur, öğrencilerinden kaldırılır. Verdiği puan ve yorumlar kalır.`, `Delete ${a.name}? The code will stop working and their students are unassigned. Their scores and comments are kept.`))) return;
     run(() => db.write([...st.filter(s => s.assistantId === a.id).map(s => ['merge', 'students/' + s.id, link('assistant', null)]), ['del', 'people/' + a.id], ['del', 'codes/' + a.id], ...(codes[a.id] ? [['del', 'accounts/' + codes[a.id].uid]] : [])]), L('Silindi.', 'Deleted.')).then(ok => ok && render()); });
