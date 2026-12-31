@@ -10,18 +10,24 @@ import { getStorage, ref, uploadBytes, getDownloadURL, deleteObject } from 'http
 const app = initializeApp(firebaseConfig), auth = getAuth(app), fs = getFirestore(app), st = getStorage(app);
 
 // Kodla giriş: koddan e-posta gerektirmeyen bir hesap adı türetilir
-const codeEmail = c => c.toLowerCase() + '@kod.shadow.local';
+const codeEmail = (c, door) => c.toLowerCase() + (door ? '.' + door : '') + '@kod.shadow.local';
 const codePass = c => c.toUpperCase() + '#gyp';
 
 export const onUser = cb => onAuthStateChanged(auth, u => cb(u ? { uid: u.uid, email: u.email } : null));
 export const login = (email, pw) => signInWithEmailAndPassword(auth, email, pw);
-export const loginCode = c => signInWithEmailAndPassword(auth, codeEmail(c), codePass(c));
+export async function loginCode(c, door) {
+  try { return await signInWithEmailAndPassword(auth, codeEmail(c), codePass(c)); }
+  catch (e) {   // deneme kişileri: aynı kod, giriş türüne göre ayrı hesap
+    if (!/invalid-credential|user-not-found|wrong-password/.test(e.code || '')) throw e;
+    return signInWithEmailAndPassword(auth, codeEmail(c, door), codePass(c));
+  }
+}
 export const logout = () => signOut(auth);
 export const resetPw = email => sendPasswordResetEmail(auth, email);
-export async function createAccount(code) {
+export async function createAccount(code, door) {
   // Admin oturumu kapanmasın diye hesap ayrı bir bağlantıda açılır
   const sec = initializeApp(firebaseConfig, 'sec' + Date.now()), a = getAuth(sec);
-  try { const c = await createUserWithEmailAndPassword(a, codeEmail(code), codePass(code)); await signOut(a); return c.user.uid; }
+  try { const c = await createUserWithEmailAndPassword(a, codeEmail(code, door), codePass(code)); await signOut(a); return c.user.uid; }
   finally { deleteApp(sec).catch(() => {}); }
 }
 export async function get(path) { const s = await getDoc(doc(fs, path)); return s.exists() ? { id: s.id, ...s.data() } : null; }

@@ -1,4 +1,4 @@
-import * as db from './db.js';
+import * as db from './db.js?v=3';
 import { ADMIN_EMAILS } from './firebase-config.js';
 import { DEFAULTS, FIELDS, OPEN_FIELDS, LEVELS, RUBRIC } from './defaults.js';
 
@@ -140,7 +140,7 @@ function loginPage(door) {
     }
     const c = $('#cd').value.replace(/[\s-]/g, ''); if (!/^[A-Za-z0-9]{8}$/.test(c)) throw { code: 'invalid-credential' };
     want = door;
-    try { await db.loginCode(c); } catch (x) { want = null; throw x; }
+    try { await db.loginCode(c, door); } catch (x) { want = null; throw x; }
   }); };
 }
 
@@ -384,7 +384,7 @@ async function aEditPerson(kind, id) {
   const K = KIND[kind], p = await db.get('people/' + id);
   return { html: `<p><button class="link" id="bk">← ${L(...K.h)}</button></p><form class="card" id="pf" data-dirty><h2>${esc(p.name)}</h2>${inputs(K.f, p)}<button class="btn mt">${L('Kaydet', 'Save')}</button></form>`,
     bind() { $('#bk').onclick = () => leaveOk() && go(null); $('#pf').onsubmit = e => { e.preventDefault(); const v = { ...readIn(K.f), role: kind };
-      run(async () => { const st = await db.list('students', K.c, id); await db.write([['set', 'people/' + id, v], ...st.map(s => ['merge', 'students/' + s.id, link(kind, { ...v, id })])]); }, L('Kaydedildi.', 'Saved.')).then(ok => { if (ok) { dirty = false; go(null); } }); }; } };
+      run(async () => { const st = await db.list('students', K.c, id); await db.write([['merge', 'people/' + id, v], ...st.map(s => ['merge', 'students/' + s.id, link(kind, { ...v, id })])]); }, L('Kaydedildi.', 'Saved.')).then(ok => { if (ok) { dirty = false; go(null); } }); }; } };
 }
 
 /* ---------- admin: öğrenciler ---------- */
@@ -392,20 +392,46 @@ const SF = [['name', 'Ad soyad', 'Full name'], ['no', 'Öğrenci no', 'Student n
 const staffLists = async () => { const a = (await db.list('people')).sort(byName); return { manager: a.filter(p => p.role === 'manager'), academic: a.filter(p => p.role === 'academic'), assistant: a.filter(p => p.role === 'assistant') }; };
 const studentForm = (P, s = {}) => inputs(SF, s) + `<div class="g">${['manager', 'academic', 'assistant'].map(k => `<div><label for="s-${k}">${role(k)}</label><select id="s-${k}">${opts(P[k], s[k + 'Id'], L('Seçilmedi', 'Not selected'))}</select></div>`).join('')}</div>`;
 const readStudent = P => ({ ...readIn(SF), ...Object.assign({}, ...['manager', 'academic', 'assistant'].map(k => link(k, P[k].find(p => p.id === $('#s-' + k).value)))) });
+async function dropStudent(s, codes) {
+  const d = await loadStudent(s.id), p = `students/${s.id}/`;
+  for (const r of Object.values(d.rep)) for (const f of r.files || []) await db.removeFile(f.path).catch(e => { if (!/object-not-found/.test(e.code)) throw e; });
+  await db.write([...Object.keys(d.rep).map(k => ['del', p + 'reports/' + k]), ...Object.keys(d.gr).map(k => ['del', p + 'grades/' + k]), ...d.com.map(c => ['del', p + 'comments/' + c.id]), ...d.ev.map(c => ['del', p + 'evals/' + c.id]), ['del', 'students/' + s.id], ['del', 'codes/' + s.id], ...(codes[s.id] ? [['del', 'accounts/' + codes[s.id].uid]] : [])]);
+}
+/* Deneme kişileri: üç girişte de aynı kod çalışır (hesap adı koda giriş türü eklenerek türetilir) */
+const DEMO = { student: 'demo-student', academic: 'demo-academic', manager: 'demo-manager', assistant: 'demo-assistant' };
+async function makeDemo() {
+  const code = newCode(), aCode = newCode(), N = { manager: 'Deneme Yönetici', academic: 'Deneme Danışman', assistant: 'Deneme Asistan' };
+  const uid = { student: await db.createAccount(code, 'student'), academic: await db.createAccount(code, 'advisor'), manager: await db.createAccount(code, 'manager'), assistant: await db.createAccount(aCode) };
+  const P = k => ({ id: DEMO[k], name: N[k], company: 'Deneme Otel' });
+  await db.write([
+    ...Object.keys(N).map(k => ['set', 'people/' + DEMO[k], { name: N[k], role: k, dept: '', email: '', phone: '', ...(k === 'manager' ? { company: 'Deneme Otel' } : {}), demo: true }]),
+    ['set', 'students/' + DEMO.student, { name: 'Deneme Öğrenci', no: '', program: 'Gastronomi', email: '', gypDept: 'F&B', ...link('manager', P('manager')), ...link('academic', P('academic')), ...link('assistant', P('assistant')), demo: true }],
+    ...Object.keys(DEMO).flatMap(k => [['set', 'accounts/' + uid[k], { pid: DEMO[k], role: k }], ['set', 'codes/' + DEMO[k], { code: k === 'assistant' ? aCode : code, uid: uid[k] }]])
+  ]);
+}
+async function dropDemo(st, codes) {
+  const own = Object.values(DEMO).slice(1), ids = { managerId: 'manager', academicId: 'academic', assistantId: 'assistant' };
+  const unlink = st.filter(s => !s.demo).flatMap(s => Object.entries(ids).filter(([f]) => own.includes(s[f])).map(([, k]) => ['merge', 'students/' + s.id, link(k, null)]));
+  const s = st.find(x => x.id === DEMO.student); if (s) await dropStudent(s, codes);
+  await db.write([...unlink, ...own.flatMap(id => [['del', 'people/' + id], ['del', 'codes/' + id], ...(codes[id] ? [['del', 'accounts/' + codes[id].uid]] : [])])]);
+}
+const hasDemo = codes => Object.values(DEMO).some(id => codes[id]);
+const demoCard = codes => `<div class="card"><h2>${L('Deneme kişileri', 'Test people')}</h2>${hasDemo(codes)
+  ? `<p>${L('Öğrenci, Danışman ve Yönetici girişlerinin üçünde de bu kodu kullanın:', 'Use this code for all three sign-ins (Student, Supervisor, Manager):')} <b class="code">${esc(codes[DEMO.student]?.code || '–')}</b></p><p class="mut sm">${L('Research Assistant ekranı için Danışman girişinde: ', 'For the Research Assistant screen, under Supervisor: ')}<span class="code">${esc(codes[DEMO.assistant]?.code || '–')}</span></p><button class="btn bad" id="dx">${L('Deneme kişilerini sil', 'Delete test people')}</button>`
+  : `<p>${L('Birbirine atanmış bir deneme öğrencisi, danışmanı, asistanı ve yöneticisi oluşturur. Üç girişte de aynı kod çalışır.', 'Creates a linked test student, supervisor, assistant and manager. The same code works for all three sign-ins.')}</p><button class="btn" id="dc">${L('Deneme kişilerini oluştur', 'Create test people')}</button>`}</div>`;
 async function aStudents() {
   const [st, P, codes] = await Promise.all([db.list('students'), staffLists(), codeMap()]); st.sort(byName);
-  return { html: `<h1>${L('Öğrenciler', 'Students')}</h1><form class="card" id="sf"><h2>${L('Yeni öğrenci', 'New student')}</h2>${studentForm(P)}<button class="btn mt">${L('Ekle', 'Add')}</button></form>
+  return { html: `<h1>${L('Öğrenciler', 'Students')}</h1>${demoCard(codes)}<form class="card" id="sf"><h2>${L('Yeni öğrenci', 'New student')}</h2>${studentForm(P)}<button class="btn mt">${L('Ekle', 'Add')}</button></form>
     <div class="card tw">${st.length ? `<table><thead><tr><th>${L('Öğrenci', 'Student')}</th><th>Manager</th><th>Academic Supervisor</th><th>Research Assistant</th><th>${L('Giriş kodu', 'Code')}</th><th></th></tr></thead><tbody>${st.map(s => `<tr><td><button class="link" data-s="${s.id}"><b>${esc(s.name)}</b></button><br><span class="mut sm">${esc([s.no, s.program].filter(Boolean).join(' · '))}</span></td><td>${esc(s.managerName || '–')}<br><span class="mut sm">${esc([s.company, s.gypDept].filter(Boolean).join(', '))}</span></td><td>${esc(s.academicName || '–')}</td><td>${esc(s.assistantName || '–')}</td><td>${codeCell(codes, s.id)}</td><td><button class="link sm" data-ed="${s.id}">${L('Düzenle', 'Edit')}</button><br><button class="link sm" data-rm="${s.id}">${L('Sil', 'Delete')}</button></td></tr>`).join('')}</tbody></table>` : `<p class="empty">${L('Henüz öğrenci yok.', 'No students yet.')}</p>`}</div>`,
     bind() {
       bindCodes('student');
+      $('#dc')?.addEventListener('click', () => run(makeDemo, L('Deneme kişileri hazır.', 'Test people are ready.')).then(ok => ok && render()));
+      $('#dx')?.addEventListener('click', () => confirm(L('Deneme kişileri ve deneme raporları silinsin mi?', 'Delete the test people and their reports?')) && run(() => dropDemo(st, codes), L('Silindi.', 'Deleted.')).then(ok => ok && render()));
       $('#sf').onsubmit = e => { e.preventDefault(); const v = readStudent(P), id = newId(); run(() => account(id, 'student', [['set', 'students/' + id, v]]), L('Eklendi, giriş kodu listede.', 'Added. The code is in the list.')).then(ok => ok && render()); };
       $$('[data-s]').forEach(b => b.onclick = () => go(() => vStudent(b.dataset.s)));
       $$('[data-ed]').forEach(b => b.onclick = () => go(() => aEditStudent(b.dataset.ed)));
       $$('[data-rm]').forEach(b => b.onclick = () => { const s = st.find(x => x.id === b.dataset.rm); if (!confirm(L(`${s.name} silinsin mi? Raporları, dosyaları, puanları ve yorumları da kalıcı olarak silinir.`, `Delete ${s.name}? Their reports, files, scores and comments are permanently deleted too.`))) return;
-        run(async () => { const d = await loadStudent(s.id), p = `students/${s.id}/`;
-          for (const r of Object.values(d.rep)) for (const f of r.files || []) await db.removeFile(f.path).catch(e => { if (!/object-not-found/.test(e.code)) throw e; });
-          await db.write([...Object.keys(d.rep).map(k => ['del', p + 'reports/' + k]), ...Object.keys(d.gr).map(k => ['del', p + 'grades/' + k]), ...d.com.map(c => ['del', p + 'comments/' + c.id]), ...d.ev.map(c => ['del', p + 'evals/' + c.id]), ['del', 'students/' + s.id], ['del', 'codes/' + s.id], ...(codes[s.id] ? [['del', 'accounts/' + codes[s.id].uid]] : [])]);
-        }, L('Silindi.', 'Deleted.')).then(ok => ok && render()); });
+        run(() => dropStudent(s, codes), L('Silindi.', 'Deleted.')).then(ok => ok && render()); });
     } };
 }
 async function aEditStudent(id) {
@@ -485,5 +511,5 @@ async function vStats() {
   return { html: `<h1>${L('İstatistik', 'Statistics')}</h1>${known.length ? `<div class="card"><h2>${L('Yıllara göre öğrenci sayısı', 'Students by year')}</h2>${bars([...known].reverse().map(y => [y.id, count(y)]))}</div><div class="card"><label for="yr" style="margin-top:0">${L('Yıl', 'Year')}</label><select id="yr" style="max-width:160px">${known.map(y => `<option ${y.id === year ? 'selected' : ''}>${y.id}</option>`).join('')}</select><div id="yd">${detail()}</div></div>` : `<div class="card empty">${L('Henüz geçmiş yıl kaydı yok.', 'No past records yet.')}</div>`}${admin}`,
     bind() { $('#yr')?.addEventListener('change', e => { year = e.target.value; $('#yd').innerHTML = detail(); });
       $('#ar')?.addEventListener('submit', e => { e.preventDefault(); const y = $('#ay').value; if (A.some(a => a.id === y) && !confirm(L(`${y} kaydı zaten var. Üzerine yazılsın mı?`, `${y} already exists. Overwrite it?`))) return;
-        run(async () => { const st = (await db.list('students')).sort(byName); if (!st.length) throw L('kayıtlı öğrenci yok', 'there are no students'); await db.write([['set', 'archive/' + y, { rows: st.map(s => ({ n: s.name, p: s.program || '', f: s.company || '', d: s.gypDept || '', m: s.managerName || '', a: s.academicName || '' })) }]]); }, L('Aktarıldı.', 'Added.')).then(ok => ok && render()); }); } };
+        run(async () => { const st = (await db.list('students')).filter(s => !s.demo).sort(byName); if (!st.length) throw L('kayıtlı öğrenci yok', 'there are no students'); await db.write([['set', 'archive/' + y, { rows: st.map(s => ({ n: s.name, p: s.program || '', f: s.company || '', d: s.gypDept || '', m: s.managerName || '', a: s.academicName || '' })) }]]); }, L('Aktarıldı.', 'Added.')).then(ok => ok && render()); }); } };
 }
