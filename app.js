@@ -17,6 +17,8 @@ let tt; function toast(m, err) { const e = $('#toast'); e.textContent = m; e.cla
 function errText(e) {
   const c = String(e?.code || e?.message || e);
   if (/invalid-credential|user-not-found|wrong-password|invalid-email/.test(c)) return L('Giriş bilgisi hatalı.', 'Wrong sign-in details.');
+  if (/operation-not-allowed/.test(c)) return L('Firebase Authentication içinde Email/Password girişi kapalı.', 'Email/Password sign-in is disabled in Firebase Authentication.');
+  if (/user-disabled/.test(c)) return L('Bu hesap devre dışı.', 'This account is disabled.');
   if (/too-many/.test(c)) return L('Çok fazla deneme yapıldı. Biraz sonra tekrar deneyin.', 'Too many attempts. Try again later.');
   if (/permission|unauthorized/.test(c)) return L('Bu işlem için izin yok. Süre dolmuş, hafta puanlanmış veya güvenlik kuralları yayınlanmamış olabilir.', 'Not allowed. The deadline may have passed, the week may be graded, or the security rules may not be published.');
   if (/network|unavailable|offline/.test(c)) return L('Bağlantı kurulamadı. İnternetinizi kontrol edin.', 'Could not connect. Check your internet connection.');
@@ -77,9 +79,17 @@ db.onUser(async u => {
     const s = await db.get('settings/main');
     if (!s && me.role === 'admin') await db.write([['set', 'settings/main', DEFAULTS]]);
     S = { ...structuredClone(DEFAULTS), ...(s || {}) };
-  } catch (e) { console.error(e); toast(errText(e), true); me = null; }
+  } catch (e) { console.error(e); me = null; shell(); return blocked(u, e); }
   shell();
 });
+/* Giriş başarılı ama veritabanı okunamadı: nedeni ekranda kalsın */
+function blocked(u, e) {
+  const perm = /permission/.test(String(e?.code || e)), fs = 'https://console.firebase.google.com/project/shadow-aa4d1/firestore/databases/-default-/rules';
+  app.innerHTML = `<div class="card login wide"><h1>${L('Giriş yapıldı, ama veritabanı açılmadı', 'Signed in, but the database could not be opened')}</h1><p>${L('E-posta ve şifre (veya kod) doğru.', 'Your sign-in details are correct.')} <b>${ADMIN_PAGE ? esc(u.email) : ''}</b></p>${ADMIN_PAGE && perm
+    ? `<p>${L('Firestore güvenlik kuralları henüz yayınlanmamış veya eski. Yapılacaklar:', 'The Firestore security rules are not published yet or are out of date. To fix it:')}</p><p>1. <a href="https://raw.githubusercontent.com/EvlaMutlu/shadow/main/firestore.rules" target="_blank" rel="noopener">firestore.rules</a> ${L('sayfasındaki metnin tamamını kopyalayın.', '– copy the whole text.')}</p><p>2. <a href="${fs}" target="_blank" rel="noopener">Firestore → Rules</a> ${L('ekranındaki eski metni silip yapıştırın ve Publish düğmesine basın.', '– replace the old text and press Publish.')}</p><p>3. ${L('Bir dakika bekleyip Tekrar dene düğmesine basın.', 'Wait a minute, then press Try again.')}</p>`
+    : `<p>${esc(errText(e))}</p>`}<p class="mut sm">${L('Hata kodu', 'Error code')}: ${esc(e?.code || e?.message || e)}</p><div class="row"><button class="btn" id="re">${L('Tekrar dene', 'Try again')}</button><button class="btn ghost" id="lo">${L('Çıkış', 'Sign out')}</button></div></div>`;
+  $('#re').onclick = () => location.reload(); $('#lo').onclick = () => db.logout();
+}
 const TABS = {
   admin: [['students', 'Öğrenciler', 'Students'], ['managers', 'Managerlar', 'Managers'], ['academics', 'Akademisyenler', 'Academics'], ['assistants', 'Asistanlar', 'Assistants'], ['tasks', 'Görevler', 'Tasks'], ['settings', 'Ayarlar', 'Settings'], ['info', 'Program bilgileri', 'Programme info'], ['stats', 'İstatistik', 'Statistics']],
   student: [['weeks', 'Görevlerim', 'My tasks'], ['result', 'Notum ve değerlendirme', 'My grade and evaluation'], ['info', 'Program bilgileri', 'Programme info'], ['stats', 'İstatistik', 'Statistics']],
@@ -129,11 +139,12 @@ function loginPage(door) {
        <label for="pw">${L('Şifre', 'Password')}</label><input id="pw" type="password" autocomplete="current-password" required>`
     : `<p class="mut">${L('Size verilen 8 karakterlik kodu yazın.', 'Enter the 8-character code you were given.')}</p>
        <label for="cd">${L('Giriş kodu', 'Sign-in code')}</label><input id="cd" class="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" required>`)
-    + `<div class="row mt"><button class="btn">${L('Giriş yap', 'Sign in')}</button>${ADMIN_PAGE ? `<button type="button" class="link sm" id="fp">${L('Şifremi unuttum', 'Forgot password')}</button>` : `<button type="button" class="link sm" id="sw">${L('Başka giriş türü', 'Other sign-in')}</button>`}</div></form>`;
+    + `<div class="row mt"><button class="btn">${L('Giriş yap', 'Sign in')}</button>${ADMIN_PAGE ? `<button type="button" class="link sm" id="fp">${L('Şifremi unuttum', 'Forgot password')}</button>` : `<button type="button" class="link sm" id="sw">${L('Başka giriş türü', 'Other sign-in')}</button>`}</div><p class="note warn mt" id="er" role="alert" hidden></p></form>`;
+  const fail = e => { const c = e?.code || String(e), x = $('#er'); if (!x) return; x.hidden = false; x.textContent = errText(e) + (ADMIN_PAGE ? ` (${c})` : ''); };
   $(ADMIN_PAGE ? '#em' : '#cd').focus();
   $('#sw')?.addEventListener('click', () => loginPage());
-  $('#fp')?.addEventListener('click', () => { const m = $('#em').value.trim(); if (!m) return toast(L('Önce e-postanızı yazın.', 'Enter your email first.'), true); run(() => db.resetPw(m), L('Şifre yenileme e-postası istendi.', 'Password reset email requested.')); });
-  $('form').onsubmit = e => { e.preventDefault(); run(async () => {
+  $('#fp')?.addEventListener('click', () => { const m = $('#em').value.trim(); if (!m) return toast(L('Önce e-postanızı yazın.', 'Enter your email first.'), true); run(() => db.resetPw(m), L('Bu adresle bir hesap varsa yenileme e-postası gönderilir. Spam ve karantina klasörüne de bakın.', 'If an account exists for this address, a reset email is sent. Check spam and quarantine too.')); });
+  $('form').onsubmit = e => { e.preventDefault(); $('#er').hidden = true; run(async () => { try {
     if (ADMIN_PAGE) {
       const m = $('#em').value.trim(); if (!ADMIN_EMAILS.includes(m.toLowerCase())) throw { code: 'invalid-credential' };
       return void await db.login(m, $('#pw').value);
@@ -141,7 +152,7 @@ function loginPage(door) {
     const c = $('#cd').value.replace(/[\s-]/g, ''); if (!/^[A-Za-z0-9]{8}$/.test(c)) throw { code: 'invalid-credential' };
     want = door;
     try { await db.loginCode(c, door); } catch (x) { want = null; throw x; }
-  }); };
+  } catch (x) { fail(x); throw x; } }); };
 }
 
 /* ---------- not hesabı ---------- */
