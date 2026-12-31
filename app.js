@@ -8,6 +8,8 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 let lang = 'tr'; try { lang = localStorage.getItem('gyp-lang') === 'en' ? 'en' : 'tr'; } catch {}
 const L = (tr, en) => lang === 'en' ? (en || tr) : tr;
 const app = $('#app');
+const ADMIN_PAGE = document.body.dataset.page === 'admin';
+let want = null;   // giriş ekranında seçilen kapı
 let me = null, S = null, tab = '', dirty = false, view = null;   // me: {role, pid, name}
 const ROLE = { admin: ['Admin', 'Admin'], student: ['Öğrenci', 'Student'], manager: ['Manager', 'Manager'], academic: ['Academic Supervisor', 'Academic Supervisor'], assistant: ['Research Assistant', 'Research Assistant'] };
 const role = r => L(...(ROLE[r] || [r, r]));
@@ -60,11 +62,15 @@ function rich(s) {
 db.onUser(async u => {
   me = null; S = null; dirty = false; tab = ''; view = null;
   if (!u) return shell();
+  const isAdmin = ADMIN_EMAILS.includes((u.email || '').toLowerCase());
+  if (isAdmin !== ADMIN_PAGE) return location.replace(ADMIN_PAGE ? './' : 'admin/');
   try {
-    if (ADMIN_EMAILS.includes((u.email || '').toLowerCase())) me = { role: 'admin', pid: 'admin', name: 'Admin' };
+    if (isAdmin) me = { role: 'admin', pid: 'admin', name: 'Admin' };
     else {
       const a = await db.get('accounts/' + u.uid);
       if (!a) { await db.logout(); toast(L('Bu kod artık geçerli değil.', 'This code is no longer valid.'), true); return; }
+      const door = want; want = null;
+      if (door && !DOORS[door].roles.includes(a.role)) { const right = Object.values(DOORS).find(d => d.roles.includes(a.role)); await db.logout(); toast(L(`Bu kod bu giriş için değil. "${right.n[0]}" girişini kullanın.`, `This code is not for this sign-in. Use "${right.n[1]}".`), true); return; }
       const p = await db.get((a.role === 'student' ? 'students/' : 'people/') + a.pid);
       me = { role: a.role, pid: a.pid, name: p?.name || '' };
     }
@@ -106,20 +112,35 @@ $('#tabs').onclick = e => { const b = e.target.closest('button'); if (!b || !lea
 $('.langs').onclick = e => { const l = e.target.dataset.lang; if (!l || l === lang || !leaveOk()) return; lang = l; try { localStorage.setItem('gyp-lang', l); } catch {} shell(); };
 $('#out').onclick = () => { if (leaveOk()) { dirty = false; db.logout(); } };
 
-function loginPage(admin) {
-  app.innerHTML = `<form class="card login"><h1>${L('Gölge Yönetici Programı', 'Management Shadowing Program')}</h1>` + (admin
-    ? `<label for="em">${L('Admin e-postası', 'Admin email')}</label><input id="em" type="email" autocomplete="username" required>
+const DOORS = {
+  student: { roles: ['student'], n: ['Öğrenci', 'Student'], d: ['Haftalık görevler, raporlar ve notlar', 'Weekly tasks, reports and grades'] },
+  advisor: { roles: ['academic', 'assistant'], n: ['Danışman', 'Supervisor'], d: ['Akademisyenler ve araştırma görevlileri', 'Academic supervisors and research assistants'] },
+  manager: { roles: ['manager'], n: ['Yönetici', 'Manager'], d: ['Partner firma yöneticileri', 'Managers at partner companies'] }
+};
+function loginPage(door) {
+  const title = L('Gölge Yönetici Programı', 'Management Shadowing Program');
+  if (!ADMIN_PAGE && !door) {
+    app.innerHTML = `<div class="login wide"><h1>${title}</h1><p class="mut">${L('Giriş türünüzü seçin.', 'Choose how you sign in.')}</p><div class="doors">${Object.entries(DOORS).map(([k, d]) => `<button class="door" data-d="${k}"><b>${L(...d.n)}</b><span>${L(...d.d)}</span></button>`).join('')}</div></div>`;
+    $$('[data-d]').forEach(b => b.onclick = () => loginPage(b.dataset.d));
+    return;
+  }
+  app.innerHTML = `<form class="card login"><h1>${ADMIN_PAGE ? L('Admin girişi', 'Admin sign-in') : L(`${DOORS[door].n[0]} girişi`, `${DOORS[door].n[1]} sign-in`)}</h1>` + (ADMIN_PAGE
+    ? `<label for="em">${L('E-posta', 'Email')}</label><input id="em" type="email" autocomplete="username" required>
        <label for="pw">${L('Şifre', 'Password')}</label><input id="pw" type="password" autocomplete="current-password" required>`
-    : `<p class="mut">${L('Size verilen 8 karakterlik kodla giriş yapın.', 'Sign in with the 8-character code you were given.')}</p>
+    : `<p class="mut">${L('Size verilen 8 karakterlik kodu yazın.', 'Enter the 8-character code you were given.')}</p>
        <label for="cd">${L('Giriş kodu', 'Sign-in code')}</label><input id="cd" class="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" required>`)
-    + `<div class="row mt"><button class="btn">${L('Giriş yap', 'Sign in')}</button>${admin ? `<button type="button" class="link sm" id="fp">${L('Şifremi unuttum', 'Forgot password')}</button>` : ''}</div>
-    <p class="mt sm"><button type="button" class="link" id="sw">${admin ? L('Kodla giriş', 'Sign in with a code') : L('Admin girişi', 'Admin sign-in')}</button></p></form>`;
-  $('#sw').onclick = () => loginPage(!admin);
-  if (admin) $('#fp').onclick = () => { const m = $('#em').value.trim(); if (!m) return toast(L('Önce e-postanızı yazın.', 'Enter your email first.'), true); run(() => db.resetPw(m), L('Şifre yenileme e-postası istendi.', 'Password reset email requested.')); };
+    + `<div class="row mt"><button class="btn">${L('Giriş yap', 'Sign in')}</button>${ADMIN_PAGE ? `<button type="button" class="link sm" id="fp">${L('Şifremi unuttum', 'Forgot password')}</button>` : `<button type="button" class="link sm" id="sw">${L('Başka giriş türü', 'Other sign-in')}</button>`}</div></form>`;
+  $(ADMIN_PAGE ? '#em' : '#cd').focus();
+  $('#sw')?.addEventListener('click', () => loginPage());
+  $('#fp')?.addEventListener('click', () => { const m = $('#em').value.trim(); if (!m) return toast(L('Önce e-postanızı yazın.', 'Enter your email first.'), true); run(() => db.resetPw(m), L('Şifre yenileme e-postası istendi.', 'Password reset email requested.')); });
   $('form').onsubmit = e => { e.preventDefault(); run(async () => {
-    if (admin) return void await db.login($('#em').value.trim(), $('#pw').value);
+    if (ADMIN_PAGE) {
+      const m = $('#em').value.trim(); if (!ADMIN_EMAILS.includes(m.toLowerCase())) throw { code: 'invalid-credential' };
+      return void await db.login(m, $('#pw').value);
+    }
     const c = $('#cd').value.replace(/[\s-]/g, ''); if (!/^[A-Za-z0-9]{8}$/.test(c)) throw { code: 'invalid-credential' };
-    await db.loginCode(c);
+    want = door;
+    try { await db.loginCode(c); } catch (x) { want = null; throw x; }
   }); };
 }
 

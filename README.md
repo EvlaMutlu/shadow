@@ -2,6 +2,8 @@
 
 Site: https://evlamutlu.github.io/shadow/ (GitHub Pages + Firebase projesi `shadow-aa4d1`)
 
+Admin girişi: https://evlamutlu.github.io/shadow/admin/ — ana sayfada Öğrenci, Danışman (akademisyen ve asistan) ve Yönetici (manager) girişleri ayrıdır.
+
 | Rol | Ne yapar | Giriş |
 |---|---|---|
 | Admin | Kişileri ekler, eşleştirir, kod verir; görevleri, ayarları, program bilgilerini ve istatistikleri yönetir | E-posta ve şifre |
@@ -16,6 +18,6 @@ Site: https://evlamutlu.github.io/shadow/ (GitHub Pages + Firebase projesi `shad
 2. Firestore → Rules: `firestore.rules` dosyasının tamamını yapıştırın → Publish.
 3. Storage → Rules: `storage.rules` dosyasının tamamını yapıştırın → Publish. Firestore erişim izni sorulursa onaylayın.
 4. GitHub → Settings → Pages: Deploy from a branch → `main` / root → Save.
-5. Sitede admin girişi → Ayarlar: içerik dosyasını (.json) yükleyin, 1. haftanın pazartesi gününü girin.
+5. `/admin` sayfasında giriş → Ayarlar: içerik dosyasını (.json) yükleyin, 1. haftanın pazartesi gününü girin.
 
 Bu depo herkese açıktır: öğrenci adı, giriş kodu, iletişim bilgisi veya içerik dosyası (.json) eklemeyin.
