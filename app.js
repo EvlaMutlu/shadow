@@ -429,18 +429,8 @@ async function dropStudent(s, codes) {
   for (const r of Object.values(d.rep)) for (const f of r.files || []) await db.removeFile(f.path).catch(e => { if (!/object-not-found/.test(e.code)) throw e; });
   await db.write([...Object.keys(d.rep).map(k => ['del', p + 'reports/' + k]), ...Object.keys(d.gr).map(k => ['del', p + 'grades/' + k]), ...d.com.map(c => ['del', p + 'comments/' + c.id]), ...d.ev.map(c => ['del', p + 'evals/' + c.id]), ['del', 'students/' + s.id], ['del', 'codes/' + s.id], ...(codes[s.id] ? [['del', 'accounts/' + codes[s.id].uid]] : [])]);
 }
-/* Deneme kişileri: üç girişte de aynı kod çalışır (hesap adı koda giriş türü eklenerek türetilir) */
+/* Deneme kişileri artık oluşturulmuyor; önceden açılmış olanlar buradan silinir */
 const DEMO = { student: 'demo-student', academic: 'demo-academic', manager: 'demo-manager', assistant: 'demo-assistant' };
-async function makeDemo() {
-  const code = newCode(), aCode = newCode(), N = { manager: 'Deneme Yönetici', academic: 'Deneme Danışman', assistant: 'Deneme Asistan' };
-  const uid = { student: await db.createAccount(code, 'student'), academic: await db.createAccount(code, 'advisor'), manager: await db.createAccount(code, 'manager'), assistant: await db.createAccount(aCode) };
-  const P = k => ({ id: DEMO[k], name: N[k], company: 'Deneme Otel' });
-  await db.write([
-    ...Object.keys(N).map(k => ['set', 'people/' + DEMO[k], { name: N[k], role: k, dept: '', email: '', phone: '', ...(k === 'manager' ? { company: 'Deneme Otel' } : {}), demo: true }]),
-    ['set', 'students/' + DEMO.student, { name: 'Deneme Öğrenci', no: '', program: 'Gastronomi', email: '', gypDept: 'F&B', ...link('manager', P('manager')), ...link('academic', P('academic')), ...link('assistant', P('assistant')), demo: true }],
-    ...Object.keys(DEMO).flatMap(k => [['set', 'accounts/' + uid[k], { pid: DEMO[k], role: k }], ['set', 'codes/' + DEMO[k], { code: k === 'assistant' ? aCode : code, uid: uid[k] }]])
-  ]);
-}
 async function dropDemo(st, codes) {
   const own = Object.values(DEMO).slice(1), ids = { managerId: 'manager', academicId: 'academic', assistantId: 'assistant' };
   const unlink = st.filter(s => !s.demo).flatMap(s => Object.entries(ids).filter(([f]) => own.includes(s[f])).map(([, k]) => ['merge', 'students/' + s.id, link(k, null)]));
@@ -448,9 +438,7 @@ async function dropDemo(st, codes) {
   await db.write([...unlink, ...own.flatMap(id => [['del', 'people/' + id], ['del', 'codes/' + id], ...(codes[id] ? [['del', 'accounts/' + codes[id].uid]] : [])])]);
 }
 const hasDemo = codes => Object.values(DEMO).some(id => codes[id]);
-const demoCard = codes => `<div class="card"><h2>${L('Deneme kişileri', 'Test people')}</h2>${hasDemo(codes)
-  ? `<p>${L('Öğrenci, Danışman ve Yönetici girişlerinin üçünde de bu kodu kullanın:', 'Use this code for all three sign-ins (Student, Supervisor, Manager):')} <b class="code">${esc(codes[DEMO.student]?.code || '–')}</b></p><p class="mut sm">${L('Asistan ekranı için Danışman girişinde: ', 'For the Research Assistant screen, under Supervisor: ')}<span class="code">${esc(codes[DEMO.assistant]?.code || '–')}</span></p><button class="btn bad" id="dx">${L('Deneme kişilerini sil', 'Delete test people')}</button>`
-  : `<p>${L('Birbirine atanmış bir deneme öğrencisi, danışmanı, asistanı ve yöneticisi oluşturur. Üç girişte de aynı kod çalışır.', 'Creates a linked test student, supervisor, assistant and manager. The same code works for all three sign-ins.')}</p><button class="btn" id="dc">${L('Deneme kişilerini oluştur', 'Create test people')}</button>`}</div>`;
+const demoCard = codes => hasDemo(codes) ? `<div class="card"><h2>${L('Deneme kişileri', 'Test people')}</h2><p>${L('Daha önce oluşturduğunuz deneme kişileri duruyor. Silince bu kutu da kalkar.', 'The test people you created earlier are still here. This box disappears once you delete them.')} ${L('Kod:', 'Code:')} <b class="code">${esc(codes[DEMO.student]?.code || '–')}</b></p><button class="btn bad" id="dx">${L('Deneme kişilerini sil', 'Delete test people')}</button></div>` : '';
 /* Asistanlar: ayrı sekme yok, öğrenciler sayfasından eklenir ve atanır */
 const assistantCard = (as, st, codes) => `<div class="card"><h2>${L('Asistanlar', 'Assistants')}</h2>${as.length ? `<div class="tw"><table><thead><tr><th>${L('Ad soyad', 'Name')}</th><th>${L('Öğrencileri', 'Students')}</th><th>${L('Giriş kodu', 'Code')}</th><th></th></tr></thead><tbody>${as.map(a => `<tr><td><b>${esc(a.name)}</b></td><td>${st.filter(s => s.assistantId === a.id).map(s => esc(s.name)).join(', ') || '–'}</td><td>${codeCell(codes, a.id)}</td><td><button class="link sm" data-ra="${a.id}">${L('Sil', 'Delete')}</button></td></tr>`).join('')}</tbody></table></div>` : ''}
   <form id="af"><label for="an">${L('Asistan ekle (birden fazlaysa virgülle ayırın)', 'Add assistants (separate names with commas)')}</label><div class="row"><input id="an" required maxlength="500" style="flex:1;min-width:220px"><button class="btn">${L('Ekle', 'Add')}</button></div></form></div>`;
@@ -470,7 +458,6 @@ async function aStudents() {
     <div class="card tw">${st.length ? `<table><thead><tr><th>${L('Öğrenci', 'Student')}</th><th>${role('manager')}</th><th>${role('academic')}</th><th>${role('assistant')}</th><th>${L('Giriş kodu', 'Code')}</th><th></th></tr></thead><tbody>${st.map(s => `<tr><td><button class="link" data-s="${s.id}"><b>${esc(s.name)}</b></button><br><span class="mut sm">${esc([s.no, s.program].filter(Boolean).join(' · '))}</span></td><td>${esc(s.managerName || '–')}<br><span class="mut sm">${esc([s.company, s.gypDept].filter(Boolean).join(', '))}</span></td><td>${esc(s.academicName || '–')}</td><td><select data-aa="${s.id}" aria-label="${L('Asistan', 'Assistant')}: ${esc(s.name)}" style="min-width:150px">${opts(P.assistant, s.assistantId, L('Seçilmedi', 'Not selected'))}</select></td><td>${codeCell(codes, s.id)}</td><td><button class="link sm" data-ed="${s.id}">${L('Düzenle', 'Edit')}</button><br><button class="link sm" data-rm="${s.id}">${L('Sil', 'Delete')}</button></td></tr>`).join('')}</tbody></table>` : `<p class="empty">${L('Henüz öğrenci yok.', 'No students yet.')}</p>`}</div>${assistantCard(P.assistant, st, codes)}`,
     bind() {
       bindCodes(id => P.assistant.some(a => a.id === id) ? 'assistant' : 'student'); bindAssistants(P.assistant, st, codes);
-      $('#dc')?.addEventListener('click', () => run(makeDemo, L('Deneme kişileri hazır.', 'Test people are ready.')).then(ok => ok && render()));
       $('#dx')?.addEventListener('click', () => confirm(L('Deneme kişileri ve deneme raporları silinsin mi?', 'Delete the test people and their reports?')) && run(() => dropDemo(st, codes), L('Silindi.', 'Deleted.')).then(ok => ok && render()));
       $('#sf').onsubmit = e => { e.preventDefault(); const v = readStudent(P), id = newId(); run(() => account(id, 'student', [['set', 'students/' + id, v]]), L('Eklendi, giriş kodu listede.', 'Added. The code is in the list.')).then(ok => ok && render()); };
       $$('[data-s]').forEach(b => b.onclick = () => go(() => vStudent(b.dataset.s)));
